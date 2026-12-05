@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, writeFile, rename, readFile } from "node:fs/promises";
 import Papa from "papaparse";
+import { estimateTeamChances } from "./team-chances.mjs";
 import { validateCompleted } from "./validation.mjs";
 const season = "2026-2027";
 const commit = process.env.FPL_SOURCE_COMMIT || execFileSync("git", ["ls-remote", "https://github.com/olbauday/FPL-Core-Insights.git", "refs/heads/main"], {encoding:"utf8"}).trim().split(/\s+/)[0];
@@ -45,6 +46,8 @@ const fixtures = (await Promise.all(
  })
 )).flat();
 const weekly = new Map();
+const leagueXg = [];
+const matchXg = value => value?.trim() ? Number(value) : null;
 const clubMatches = new Map([...teamMap.keys()].map(code => [code, 0]));
 function recordFinishedMatches(fixtures) {
  for (const fixture of fixtures) {
@@ -60,6 +63,14 @@ for (const gw of done) {
  const league = fixtures.filter(f=>f.tournament === "prem" && number(f.gameweek,"fixture gameweek")===gw);
  if (!league.length || league.some(f=>f.finished !== "True" || !teamMap.has(number(f.home_team,"fixture home")) || !teamMap.has(number(f.away_team,"fixture away")))) throw Error(`GW${gw}: incomplete or invalid Premier League fixtures`);
  recordFinishedMatches(league);
+ for (const match of league) {
+  leagueXg.push({
+   home: teamMap.get(Number(match.home_team)).short_name,
+   away: teamMap.get(Number(match.away_team)).short_name,
+   homeXg: matchXg(match.home_expected_goals_xg),
+   awayXg: matchXg(match.away_expected_goals_xg),
+  });
+ }
  const map=unique(rows,"id",`GW${gw}`); for (const [id,row] of map) { if (!playerMap.has(id) || number(row.gw,"gw") !== gw) throw Error(`GW${gw}: unknown player or mismatched week ${id}`); }
  weekly.set(gw,map); console.log(`Validated GW${gw}: ${map.size} players, ${league.length} PL fixtures`);
 }
@@ -98,8 +109,9 @@ if (snapshotGameweek === done.at(-1)) {
  }
 }
 players.sort((a,b)=>a.id-b.id);
-const output={season,snapshotGameweek,sourceCommit:commit,updatedAt:new Date().toISOString(),completedGameweeks:done,nextGameweek:next?number(next.id,"next"):null,deadline:next?.deadline_time||null,fixtures,players};
+const teamChances = estimateTeamChances(leagueXg, fixtures.filter(fixture=>fixture.gw===upcoming));
+const output={season,snapshotGameweek,sourceCommit:commit,updatedAt:new Date().toISOString(),completedGameweeks:done,nextGameweek:next?number(next.id,"next"):null,deadline:next?.deadline_time||null,fixtures,teamChances,players};
 await mkdir("public/data",{recursive:true});
 // Do not churn the dataset when the upstream commit is unchanged.
-try { const previous=JSON.parse(await readFile("public/data/season.json","utf8")); if(previous.sourceCommit===commit && JSON.stringify(previous.fixtures)===JSON.stringify(fixtures) && previous.players[0]?.yellowCards!==undefined && previous.players[0]?.clubMatchesPlayed===players[0]?.clubMatchesPlayed) { console.log("Already current; preserving original update timestamp"); process.exit(0); } } catch {}
+try { const previous=JSON.parse(await readFile("public/data/season.json","utf8")); if(previous.sourceCommit===commit && JSON.stringify(previous.fixtures)===JSON.stringify(fixtures) && JSON.stringify(previous.teamChances)===JSON.stringify(teamChances) && previous.players[0]?.yellowCards!==undefined && previous.players[0]?.clubMatchesPlayed===players[0]?.clubMatchesPlayed) { console.log("Already current; preserving original update timestamp"); process.exit(0); } } catch {}
 await writeFile("public/data/season.json.tmp",JSON.stringify(output)); await rename("public/data/season.json.tmp","public/data/season.json"); console.log(`Published ${players.length} players from ${commit}`);

@@ -20,8 +20,17 @@ if(await page.evaluate(()=>getComputedStyle(document.documentElement).colorSchem
 if(headers["x-content-type-options"]!=="nosniff" || headers["x-frame-options"]!=="DENY") throw Error("Missing browser security headers");
 if(headers["x-powered-by"]) throw Error("Framework identification header should be disabled");
 await page.getByRole("heading",{name:"Season overview"}).waitFor();
-if(await page.locator(".category-ranking").count()!==6) throw Error("Expected six category leaderboards");
-for(const category of await page.locator(".category-ranking").all()) {if(await category.locator("li").count()!==6) throw Error("Each category must display six ranked players");}
+const homeRankings=page.locator(".category-ranking");
+if(await homeRankings.count()!==4) throw Error("Expected four home ranking tables");
+for (const name of ["Expected goals (xG)","Expected assists (xA)"]) {
+ if(await page.getByRole("table",{name,exact:true}).locator("tbody tr").count()!==6) throw Error(`Expected six players in ${name}`);
+}
+if(data.teamChances?.length>=6){
+ for (const name of ["Clean sheet","To score"]) {
+  const chances=await page.getByRole("table",{name,exact:true}).locator(".category-value").allTextContents();
+  if(chances.length!==6||chances.some(chance=>!/^\d+%$/.test(chance)))throw Error(`Expected six club probabilities in ${name}`);
+ }
+}
 
 await page.waitForTimeout(350);
 await checkNoSourceReferences();
@@ -147,6 +156,12 @@ await page.getByRole("heading",{name:"Season overview"}).waitFor();
 await page.waitForTimeout(350);
 if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error("Dashboard mobile overflow");
 await page.screenshot({path:"artifacts/squad-mobile.png",fullPage:false});
+const mobileTablePositions=await homeRankings.evaluateAll(cards=>cards.map(card=>card.getBoundingClientRect().toJSON()));
+if(mobileTablePositions[0].top!==mobileTablePositions[1].top ||
+   mobileTablePositions[2].top!==mobileTablePositions[3].top ||
+   mobileTablePositions[0].left>=mobileTablePositions[1].left ||
+   mobileTablePositions[2].left>=mobileTablePositions[3].left)throw Error("Expected two home tables per mobile row");
+await page.locator(".category-grid").screenshot({path:"artifacts/rankings-mobile.png"});
 await page.screenshot({path:"artifacts/dashboard-mobile.png",fullPage:true});
 await page.locator(".mobile-nav").getByRole("button",{name:"Projections",exact:true}).click();
 await page.locator(".projection-row").first().waitFor();

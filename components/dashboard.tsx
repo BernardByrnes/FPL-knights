@@ -8,6 +8,7 @@ import type { DatasetView, Player, ProjectionView } from "@/lib/types";
 import type { Squad } from "@/lib/squad";
 import GameweekDesk from "./gameweek-desk";
 import ScoringTrends from "./scoring-trends";
+import OverviewRankings from "./overview-rankings";
 import { PlayerFlags, Kit } from "./player-context";
 import ProjectionsPanel, { ProjectionComparison } from "./projections";
 import { projectionTotal } from "@/lib/projections";
@@ -26,13 +27,8 @@ const metricOptions=[{key:"points",label:"Total points"},{key:"form",label:"Rece
 type Metric=typeof metricOptions[number]["key"];
 function metric(p:Player,key:Metric):number|null { if(key==="value")return value(p); if(key==="per90")return per90(p); if(key==="involvements")return p.goals==null||p.assists==null?null:p.goals+p.assists; return p[key]; }
 const shortPos=(p:string)=>({Goalkeeper:"GKP",Defender:"DEF",Midfielder:"MID",Forward:"FWD"}[p]||p);
-function Badge({p}:{p:Player}){return <span className="badge">{p.team} <span>·</span> {shortPos(p.position)}</span>}
 function PlayerName({p,onClick}:{p:Player;onClick?:()=>void}){return <button className="player-name" onClick={onClick}><Kit player={p}/><span><strong>{p.name}</strong><small>{p.team} · {shortPos(p.position)}</small><PlayerFlags player={p}/></span></button>}
 function Help({text}:{text:string}){return <span className="help" title={text} aria-label={text} tabIndex={0}><CircleHelp size={13}/></span>}
-function CategoryRanking({title,unit,players,getValue,digits=0,onSelect}:{title:string;unit:string;players:Player[];getValue:(p:Player)=>number|null;digits?:number;onSelect:(p:Player)=>void}){
- const ranked=players.map(p=>({player:p,value:getValue(p)})).filter((entry):entry is {player:Player;value:number}=>entry.value!=null && Number.isFinite(entry.value)).sort((a,b)=>b.value-a.value || a.player.id-b.player.id).slice(0,6);
- return <section className="category-ranking" aria-label={title}><header><h3>{title}</h3><span>{unit}</span></header><ol>{ranked.map(({player:p,value:score},i)=><li key={p.id}><button onClick={()=>onSelect(p)} aria-label={`View ${p.name}, ${number(score,digits)} ${unit}`}><span className="category-rank">{i+1}</span><span className="category-player"><strong>{p.name}</strong><small>{p.team} · {shortPos(p.position)}</small></span><b>{number(score,digits)}</b><ChevronRight size={14}/></button></li>)}</ol>{!ranked.length&&<p className="empty">No statistics available.</p>}</section>;
-}
 export default function Dashboard({data,projections,squad}:{data:DatasetView|null;projections:ProjectionView|null;squad:Squad|null}){
  const metrics=useMemo(()=>comparisonMetrics.map(m=>m.key==="projectedPoints"?{...m,label:`Next ${projections?.gameweeks.length??5} GW projected points`}:m.key==="projectedMinutes"?{...m,label:`Next ${projections?.gameweeks.length??5} GW expected minutes`}:m),[projections]);
  const router=useRouter();
@@ -48,7 +44,7 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  const pagedPlayers=filtered.slice(pageStart,pageStart+pageSize);
  function changePlayerPage(page:number){setExplorerPage(Math.max(1,Math.min(page,pageCount)));document.querySelector(".explorer")?.scrollIntoView({behavior:"smooth",block:"start"});}
  function pagination(location:"top"|"bottom"){return <nav className="player-pagination" aria-label={`Player pagination ${location}`}><div className="pagination-summary" role={location==="top"?"status":undefined}>Showing {filtered.length?pageStart+1:0}–{Math.min(pageStart+pageSize,filtered.length)} of {filtered.length} players</div>{location==="top"?<label>Per page <select aria-label="Players per page" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setExplorerPage(1)}}>{[10,25,50,100].map(size=><option key={size} value={size}>{size}</option>)}</select></label>:<label>Page <select aria-label="Go to player page" disabled={!filtered.length} value={currentPage} onChange={e=>changePlayerPage(Number(e.target.value))}>{Array.from({length:pageCount},(_,i)=><option key={i+1} value={i+1}>{i+1} of {pageCount}</option>)}</select></label>}<div className="pagination-buttons"><button disabled={currentPage===1||!filtered.length} onClick={()=>changePlayerPage(currentPage-1)}>Previous</button><span>Page {currentPage} / {pageCount}</span><button disabled={currentPage===pageCount||!filtered.length} onClick={()=>changePlayerPage(currentPage+1)}>Next</button></div></nav>}
- const chosen=selected.map(id=>players.find(p=>p.id===id)).filter((p):p is Player=>!!p); const last=data?.completedGameweeks.at(-1); const stale=!!data && nowHour>0 && nowHour-Date.parse(data.updatedAt)/3600000>48;
+ const chosen=selected.map(id=>players.find(p=>p.id===id)).filter((p):p is Player=>!!p); const stale=!!data && nowHour>0 && nowHour-Date.parse(data.updatedAt)/3600000>48;
  function switchTab(id:Tab){setShowFinder(false);setTab(id);setMenu(false);window.scrollTo({top:0,behavior:"smooth"});}
  const chartWeeks=(data?.completedGameweeks||[]).slice(-6).map(gw=>{const row:Record<string,number|string|null>={gw:`GW${gw}`}; chosen.forEach(p=>{row[`p${p.id}`]=p.weeks.find(w=>w.gw===gw)?.points??null});return row});
  if(!data)return <main className="empty-app"><Shield size={32}/><h1>FPL Knights</h1><h2>Waiting for the first data refresh</h2><p>Statistics will appear after the next successful data refresh.</p></main>;
@@ -60,14 +56,8 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  {tab==="overview"&&<>
  <GameweekDesk squad={squad} projection={projections} players={players} nextGameweek={data.nextGameweek}
   onPlayer={setDetail} onPlan={()=>{switchTab("projections");setShowFinder(true)}} onForecast={()=>switchTab("projections")}/>
- <div className="section-heading season-section"><div><span className="kicker">Season leaderboards</span><h2>Player rankings <span>↗</span></h2></div><span className="muted">Season snapshot · GW{data.snapshotGameweek}</span></div><div className="category-grid">
-<CategoryRanking title="Top scorers" unit="Points" players={players} getValue={p=>p.points} onSelect={setDetail}/>
-<CategoryRanking title="Expected goals" unit="xG" players={players} getValue={p=>p.xg} digits={2} onSelect={setDetail}/>
-<CategoryRanking title="Expected assists" unit="xA" players={players} getValue={p=>p.xa} digits={2} onSelect={setDetail}/>
-<CategoryRanking title="Best value" unit="Pts / £m" players={players} getValue={value} digits={1} onSelect={setDetail}/>
-<CategoryRanking title="Defensive contributions" unit="Contrib." players={players} getValue={p=>p.defensive} onSelect={setDetail}/>
-<CategoryRanking title={`GW ${last ?? "—"} top scorers`} unit="Points" players={players} getValue={p=>p.weeks.find(w=>w.gw===last)?.points??null} onSelect={setDetail}/>
-</div><div className="overview-grid"><section className="panel leaderboard"><div className="panel-head"><div><span className="kicker">Rankings</span><h2>Season leaderboard</h2><p>Season performance, by the numbers.</p></div><div className="leader-filters"><select aria-label="Leaderboard club" value={team} onChange={e=>{setTeam(e.target.value);setExplorerPage(1)}}><option>All clubs</option>{teams.map(t=><option key={t}>{t}</option>)}</select><select aria-label="Leaderboard position" value={position} onChange={e=>{setPosition(e.target.value);setExplorerPage(1)}}><option>All positions</option>{["Goalkeeper","Defender","Midfielder","Forward"].map(p=><option key={p}>{p}</option>)}</select><select aria-label="Leaderboard metric" value={sort} onChange={e=>{setSort(e.target.value as Metric);setExplorerPage(1)}}>{metricOptions.map(x=><option value={x.key} key={x.key}>{x.label}</option>)}</select></div></div><div className="table-head"><span>PLAYER</span><span>CLUB / POS</span><span>{metricOptions.find(x=>x.key===sort)?.label.toUpperCase()}</span></div>{[...players].filter(p=>metric(p,sort)!=null&&(team==="All clubs"||p.team===team)&&(position==="All positions"||p.position===position)).sort((a,b)=>(metric(b,sort)??0)-(metric(a,sort)??0)).slice(0,7).map((p,i)=><div className="leader-row" key={p.id}><span className="rank">{String(i+1).padStart(2,"0")}</span><PlayerName p={p} onClick={()=>setDetail(p)}/><Badge p={p}/><b>{number(metric(p,sort),sort==="points"?0:1)}</b></div>)}<button className="panel-link" onClick={()=>switchTab("players")}>Explore all players <ChevronRight size={15}/></button></section><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
+ <OverviewRankings players={players} teamChances={data.teamChances} gameweek={data.nextGameweek} onSelect={setDetail}/>
+ <div className="overview-grid"><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
  {tab==="projections"&&<ProjectionsPanel data={projections} players={players} selected={selected}
   fixtures={data.fixtures??[]} showFinder={showFinder} onToggleFinder={()=>setShowFinder(!showFinder)}
   onComparePair={(outgoing,incoming)=>{setSelected([outgoing.id,incoming.id]);setSelectedMetrics(keys=>keys.includes("projectedPoints")?keys:[...keys,"projectedPoints"]);switchTab("compare")}} stale={!!projections&&nowHour>0&&nowHour-Date.parse(projections.updatedAt)/3600000>48} onCompare={p=>{setSelected([...selected,p.id]);switchTab("compare")}}/>}
