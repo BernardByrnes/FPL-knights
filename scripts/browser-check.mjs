@@ -183,7 +183,28 @@ await page.locator(".mobile-nav").getByRole("button",{name:"Players",exact:true}
 await page.getByLabel("Search players",{exact:true}).fill(first.name);
 await page.screenshot({path:"artifacts/players-mobile.png",fullPage:true});
 await page.locator(".mobile-nav").getByRole("button",{name:"Compare",exact:true}).click();
-for(const p of selected) { await page.getByLabel("Search players to compare").fill(p.name); await page.locator(".search-results button").filter({hasText:p.name}).first().click(); }
+async function verifyMobileComparison(playerCount){
+ const visible=await page.locator(".comparison-scroll").evaluate((region,count)=>{
+  const bounds=region.getBoundingClientRect();
+  const rows=[...region.querySelectorAll("tbody tr")];
+  return rows.length>0 && region.scrollWidth<=region.clientWidth && rows.every(row=>{
+   const label=row.querySelector("th").getBoundingClientRect();
+   const values=[...row.querySelectorAll("td")].map(cell=>cell.getBoundingClientRect());
+   return values.length===count && values.every(value=>
+    value.width>0 && value.top>=label.bottom && value.top===values[0].top &&
+    value.left>=bounds.left && value.right<=bounds.right);
+  });
+ },playerCount);
+ if(!visible)throw Error(`Comparison labels or values overlap for ${playerCount} players`);
+}
+for(const [i,p] of selected.entries()) {
+ await page.getByLabel("Search players to compare").fill(p.name);
+ await page.locator(".search-results button").filter({hasText:p.name}).first().click();
+ if(i>=1)await verifyMobileComparison(i+1);
+}
+await page.setViewportSize({width:320,height:844});
+await verifyMobileComparison(4);
+await page.setViewportSize({width:390,height:844});
 await page.getByRole("heading",{name:"The numbers, side by side"}).waitFor();
 if(await page.locator(".comparison tr").evaluateAll(rows=>rows.some(row=>Array.from(row.childNodes).some(node=>node.nodeType===3)))) throw Error("Comparison rows must not contain whitespace text nodes");
 
