@@ -13,6 +13,7 @@ function RankingTable({ title, period, rows }: { title: string; period: string; 
  return <section className="category-ranking">
   <header><h3>{title}</h3><span>{period}</span></header>
   {rows.length ? <table aria-label={title}>
+   <colgroup><col className="category-rank-col"/><col/><col className="category-value-col"/></colgroup>
    <thead className="sr-only"><tr><th scope="col">Rank</th><th scope="col">Name</th><th scope="col">Value</th></tr></thead>
    <tbody>{rows.map(({ key, name, context, value, onSelect }, index) => {
     const identity = <><strong title={name}>{name}</strong><small>{context}</small></>;

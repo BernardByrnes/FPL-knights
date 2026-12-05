@@ -126,13 +126,15 @@ select{background:#1a222e;border:1px solid #3b4b60;border-radius:5px;padding:9px
 .category-ranking table{table-layout:fixed;width:100%;border-collapse:collapse;text-align:left}
 .category-ranking tbody tr+tr{border-top:1px solid var(--line)}
 .category-ranking td{height:44px}
-.category-rank{width:19px;font-size:10px;color:var(--muted)}
+.category-rank-col{width:19px}
+.category-value-col{width:45px}
+.category-rank{font-size:10px;color:var(--muted)}
 .category-identity button{display:block;width:100%;min-height:43px;text-align:left;border-radius:3px;padding-right:3px}
 .category-identity button:hover{background:#202c3c}
 .category-identity strong,.category-identity small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .category-identity strong{font-size:13px;font-weight:600}
 .category-identity small{color:var(--muted);font-size:10px;margin-top:2px}
-.category-value{width:45px;text-align:right;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
+.category-value{text-align:right;font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
 .category-ranking tbody tr:first-child .category-value{color:var(--accent)}
 .ranking-empty{font-size:12px;color:var(--muted);padding:12px 0}
 .team-chances-note{margin-top:8px}
@@ -143,6 +145,7 @@ select{background:#1a222e;border:1px solid #3b4b60;border-radius:5px;padding:9px
  .category-grid{gap:8px}
  .category-ranking{padding:9px 8px 3px}
  .category-ranking h3,.category-identity strong{font-size:12px}
- .category-rank{width:14px}
- .category-value{width:34px;font-size:12px}
+ .category-rank-col{width:14px}
+ .category-value-col{width:34px}
+ .category-value{font-size:12px}
 }
