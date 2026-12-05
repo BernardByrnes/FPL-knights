@@ -22,9 +22,18 @@ if(headers["x-powered-by"]) throw Error("Framework identification header should 
 await page.getByRole("heading",{name:"Season overview"}).waitFor();
 const homeRankings=page.locator(".category-ranking");
 if(await homeRankings.count()!==4) throw Error("Expected four home ranking tables");
-for (const name of ["Expected goals (xG)","Expected assists (xA)"]) {
- if(await page.getByRole("table",{name,exact:true}).locator("tbody tr").count()!==6) throw Error(`Expected six players in ${name}`);
+const forecastLength=Math.min(5,39-data.nextGameweek);
+const forecastEnd=data.nextGameweek+forecastLength-1;
+const forecastLabel=forecastLength===1?`GW${data.nextGameweek}`:`GW${data.nextGameweek}–${forecastEnd}`;
+for (const name of ["xPts","DEFCON"]) {
+ const ranking=page.getByRole("table",{name,exact:true});
+ const values=(await ranking.locator(".category-value").allTextContents()).map(Number);
+ if(values.length!==6||values.some((value,index)=>!Number.isFinite(value)||(index>0&&values[index-1]<value))) {
+  throw Error(`Expected six descending values in ${name}`);
+ }
 }
+await homeRankings.filter({has:page.getByRole("heading",{name:"xPts",exact:true})})
+ .getByText(forecastLabel,{exact:true}).waitFor();
 if(data.teamChances?.length>=6){
  for (const name of ["Clean sheet","To score"]) {
   const chances=await page.getByRole("table",{name,exact:true}).locator(".category-value").allTextContents();
@@ -57,17 +66,18 @@ await page.getByLabel("Player to replace").fill("Raya");
 await page.locator(".transfer-panel .search-results button").filter({hasText:/^Raya\s*ARS/}).first().click();
 await page.getByText("Hold current player",{exact:false}).waitFor();
 await page.getByLabel("Max budget (£m)",{exact:true}).fill("15");
-await page.getByLabel("Forecast window").selectOption("3");
+const transferWeeks=Math.min(3,forecastLength);
+await page.getByLabel("Forecast window").selectOption(String(transferWeeks));
 const transferResult=page.locator(".transfer-result").nth(1);
 await transferResult.waitFor();
-if(await transferResult.locator(".transfer-fixtures small").count()!==3)throw Error("Transfer fixtures do not match the selected forecast window");
+if(await transferResult.locator(".transfer-fixtures small").count()!==transferWeeks)throw Error("Transfer fixtures do not match the selected forecast window");
 await transferResult.getByRole("button",{name:"Compare",exact:true}).click();
 if(await page.locator(".selection:not(.vacant)").count()!==2)throw Error("Transfer comparison did not select both players");
 for(const button of await page.getByRole("button",{name:/^Remove /}).all().then(items=>items.reverse()))await button.click();
 await page.getByRole("button",{name:"Projections",exact:true}).click();
 await page.getByRole("heading",{name:"Points projections"}).waitFor();
 await page.locator(".projection-row").first().waitFor();
-if(await page.locator(".projection-row").first().locator(".projection-weeks>div").count()!==5)throw Error("Expected five forecast gameweeks");
+if(await page.locator(".projection-row").first().locator(".projection-weeks>div").count()!==forecastLength)throw Error("Unexpected forecast length");
 if(await page.locator(".projections-panel").evaluate(el=>el.getBoundingClientRect().top)>350)throw Error("Projection filters are too far below the header");
 await page.getByLabel("Search projections").fill("Raya");
 await page.locator(".projection-row").first().waitFor();

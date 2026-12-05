@@ -56,7 +56,8 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  {tab==="overview"&&<>
  <GameweekDesk squad={squad} projection={projections} players={players} nextGameweek={data.nextGameweek}
   onPlayer={setDetail} onPlan={()=>{switchTab("projections");setShowFinder(true)}} onForecast={()=>switchTab("projections")}/>
- <OverviewRankings players={players} teamChances={data.teamChances} gameweek={data.nextGameweek} onSelect={setDetail}/>
+ <OverviewRankings players={players} forecastGameweeks={projections?.gameweeks ?? []}
+  teamChances={data.teamChances} gameweek={data.nextGameweek} onSelect={setDetail}/>
  <div className="overview-grid"><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
  {tab==="projections"&&<ProjectionsPanel data={projections} players={players} selected={selected}
   fixtures={data.fixtures??[]} showFinder={showFinder} onToggleFinder={()=>setShowFinder(!showFinder)}

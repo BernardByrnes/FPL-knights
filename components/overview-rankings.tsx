@@ -27,18 +27,19 @@ function RankingTable({ title, period, rows }: { title: string; period: string; 
  </section>;
 }
 
-export default function OverviewRankings({ players, teamChances, gameweek, onSelect }: {
+export default function OverviewRankings({ players, forecastGameweeks, teamChances, gameweek, onSelect }: {
  players: Player[];
+ forecastGameweeks: readonly number[];
  teamChances?: TeamChance[];
  gameweek: number | null;
  onSelect: (player: Player) => void;
 }) {
- function playerRows(metric: "xg" | "xa"): RankingRow[] {
+ function playerRows(metric: "projectedPoints" | "defensive", decimals: number): RankingRow[] {
   return players.flatMap(player => {
    const value = player[metric];
    return value == null || !Number.isFinite(value) ? [] : [{ player, value }];
   }).sort((a, b) => b.value - a.value || a.player.id - b.player.id).slice(0, 6).map(({ player, value }) => ({
-   key: player.id, name: player.name, context: player.team, value: number(value, 2), onSelect: () => onSelect(player),
+   key: player.id, name: player.name, context: player.team, value: number(value, decimals), onSelect: () => onSelect(player),
   }));
  }
 
@@ -51,11 +52,16 @@ export default function OverviewRankings({ players, teamChances, gameweek, onSel
  }
 
  const period = gameweek ? `GW${gameweek}` : "Next GW";
+ const firstForecastWeek = forecastGameweeks[0];
+ const lastForecastWeek = forecastGameweeks.at(-1);
+ const forecastPeriod = firstForecastWeek == null ? "Upcoming" : firstForecastWeek === lastForecastWeek
+  ? `GW${firstForecastWeek}`
+  : `GW${firstForecastWeek}–${lastForecastWeek}`;
  return <section aria-labelledby="overview-rankings-title">
   <h2 className="overview-rankings-title" id="overview-rankings-title">Player rankings &amp; team chances</h2>
   <div className="category-grid">
-   <RankingTable title="Expected goals (xG)" period="Season" rows={playerRows("xg")}/>
-   <RankingTable title="Expected assists (xA)" period="Season" rows={playerRows("xa")}/>
+   <RankingTable title="xPts" period={forecastPeriod} rows={playerRows("projectedPoints", 2)}/>
+   <RankingTable title="DEFCON" period="Season" rows={playerRows("defensive", 0)}/>
    <RankingTable title="Clean sheet" period={period} rows={teamRows("cleanSheet")}/>
    <RankingTable title="To score" period={period} rows={teamRows("toScore")}/>
   </div>
