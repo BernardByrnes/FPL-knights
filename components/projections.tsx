@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { LineChart,Line,XAxis,YAxis,CartesianGrid,Tooltip,Legend,ResponsiveContainer } from "recharts";
+import { chartColors } from "./chart-theme";
 import type { Fixture,Player,ProjectionView } from "@/lib/types";
 import { formatEAT } from "@/lib/time";
 import { money,number } from "@/lib/metrics";
@@ -8,9 +9,9 @@ import { projectionTotal } from "@/lib/projections";
 import TransferFinder from "./transfer-finder";
 import { PlayerFlags, fixtureLabel, Kit } from "./player-context";
 export function ProjectionComparison({players,data}:{players:Player[];data:ProjectionView}){
- const colors=["#83b0fa","#e8b35b","#65c8b7","#b59cf2"];
+ const colors=chartColors;
  const rows=data.gameweeks.map(gw=>({gw:`GW${gw}`,...Object.fromEntries(players.map(p=>[`p${p.id}`,data.rows.find(r=>r.id===p.id)?.weeks[gw]?.points??null]))}));
- return <section className="panel value-chart"><div className="panel-head"><div><span className="kicker">FORECAST · GW{data.gameweeks[0]}–{data.gameweeks.at(-1)}</span><h2>Projected points by gameweek</h2><p>Forecasts are estimates, separate from observed points. Gaps mean unavailable data.</p></div></div><div className="chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={rows}><CartesianGrid stroke="#303d4e" vertical={false}/><XAxis dataKey="gw"/><YAxis width={30}/><Tooltip contentStyle={{background:"#1a222e",border:"1px solid #3b4b60"}}/><Legend/>{players.map((p,i)=><Line key={p.id} name={`${p.name} (${p.team})`} dataKey={`p${p.id}`} stroke={colors[i]} strokeWidth={2} isAnimationActive={false} connectNulls={false}/>)}</LineChart></ResponsiveContainer></div><p className="muted">Updated {formatEAT(data.updatedAt)}</p></section>
+ return <section className="panel value-chart"><div className="panel-head"><div><span className="kicker">FORECAST · GW{data.gameweeks[0]}–{data.gameweeks.at(-1)}</span><h2>Projected points by gameweek</h2><p>Forecasts are estimates, separate from observed points. Gaps mean unavailable data.</p></div></div><div className="chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={rows}><CartesianGrid stroke="#40574b" vertical={false}/><XAxis dataKey="gw"/><YAxis width={30}/><Tooltip contentStyle={{background:"#182922",border:"1px solid #61786a"}}/><Legend/>{players.map((p,i)=><Line key={p.id} name={`${p.name} (${p.team})`} dataKey={`p${p.id}`} stroke={colors[i]} strokeDasharray={[undefined,"6 3","2 3","8 3 2 3"][i]} strokeWidth={2} isAnimationActive={false} connectNulls={false}/>)}</LineChart></ResponsiveContainer></div><p className="muted">Updated {formatEAT(data.updatedAt)}</p></section>
 }
 export default function ProjectionsPanel({data,players,selected,onCompare,stale,fixtures,showFinder,onToggleFinder,onComparePair}:{
  data:ProjectionView|null;players:Player[];selected:number[];onCompare:(p:Player)=>void;stale:boolean;
