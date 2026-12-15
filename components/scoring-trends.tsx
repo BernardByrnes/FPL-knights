@@ -3,10 +3,10 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import type { Player } from "@/lib/types";
 
 const styles = [
- { color: "#83b0fa", dash: undefined },
- { color: "#e8b35b", dash: "6 3" },
- { color: "#65c8b7", dash: "2 3" },
- { color: "#b59cf2", dash: "8 3 2 3" },
+ { color: "#276849", dash: undefined },
+ { color: "#97601d", dash: "6 3" },
+ { color: "#277d85", dash: "2 3" },
+ { color: "#7955a1", dash: "8 3 2 3" },
 ];
 
 export default function ScoringTrends({ players, completedGameweeks }: { players: Player[]; completedGameweeks: number[] }) {
@@ -38,10 +38,10 @@ export default function ScoringTrends({ players, completedGameweeks }: { players
   {leaders.length ? <div className="chart">
    <ResponsiveContainer width="100%" height="100%">
     <LineChart data={rows} margin={{ top: 6, right: 10, bottom: 0, left: 0 }}>
-     <CartesianGrid stroke="#303d4e" vertical={false}/>
-     <XAxis dataKey="label" tick={{ fill: "#a0aec0", fontSize: 11 }} axisLine={false} tickLine={false}/>
-     <YAxis width={28} allowDecimals={false} tick={{ fill: "#a0aec0", fontSize: 11 }} axisLine={false} tickLine={false}/>
-     <Tooltip contentStyle={{ background: "#1a222e", border: "1px solid #3b4b60" }} labelStyle={{ color: "#e3eaf3" }}/>
+     <CartesianGrid stroke="#dce4dc" vertical={false}/>
+     <XAxis dataKey="label" tick={{ fill: "#52645a", fontSize: 11 }} axisLine={false} tickLine={false}/>
+     <YAxis width={28} allowDecimals={false} tick={{ fill: "#52645a", fontSize: 11 }} axisLine={false} tickLine={false}/>
+     <Tooltip contentStyle={{ background: "#ffffff", border: "1px solid #ccd8ce" }} labelStyle={{ color: "#18291f" }}/>
      <Legend wrapperStyle={{ fontSize: 11, paddingTop: 10 }}/>
      {leaders.map(({ player, total }, index) => <Line key={player.id} dataKey={`p${player.id}`}
       name={`${player.name} · ${total} pts`} stroke={styles[index].color}
