@@ -61,6 +61,26 @@ if(await page.locator(".pitch .pitch-player").count()!==11 ||
 const squadCost=Number((await page.locator(".squad-totals b").last().textContent()).replace(/[^0-9.]/g,""));
 const squadBudget=Number((await page.locator(".squad-totals small").last().textContent()).match(/£([\d.]+)m cap/)?.[1]);
 if(squadBudget!==106||squadCost>squadBudget||squadCost<=0)throw Error("Squad does not respect the £106m budget");
+
+await page.getByRole("button",{name:"Show squad list"}).click();
+if(await page.locator(".is-list .list-opponent").count()!==11)throw Error("Expected one fixture cell for each starter");
+await page.getByRole("button",{name:"Show pitch"}).click();
+const captainPoints=(await page.locator(".captain-picks li b").allTextContents()).map(Number);
+if(captainPoints.length!==5||captainPoints.some((n,i)=>!Number.isFinite(n)||(i>0&&n>captainPoints[i-1]))) {
+ throw Error("Expected five captain candidates in descending projected points order");
+}
+await page.keyboard.press("/");
+const playerSearch=page.getByRole("textbox",{name:"Player name or club code"});
+await playerSearch.fill(first.name);
+await page.locator(".quick-results button").first().waitFor();
+await playerSearch.press("Enter");
+// Enter must open the profile without also activating its focused comparison action.
+const profile=page.locator(".detail-dialog");
+await profile.getByRole("button",{name:"Add to comparison"}).waitFor();
+if(await profile.getByRole("heading",{name:first.fullName,exact:true}).count()!==1)throw Error("Wrong player profile");
+if(data.fixtures?.some(f=>f.gw===data.nextGameweek)&&!(await profile.locator(".upcoming span").count()))throw Error("Missing upcoming fixtures");
+await page.keyboard.press("Escape");
+await profile.waitFor({state:"hidden"});
 await page.getByRole("button",{name:"Open Transfer Finder",exact:true}).click();
 await page.getByLabel("Player to replace").fill("Raya");
 await page.locator(".transfer-panel .search-results button").filter({hasText:/^Raya\s*ARS/}).first().click();

@@ -3,7 +3,7 @@ import { Search } from "lucide-react";
 import { projectionTotal } from "@/lib/projections";
 import { money, number } from "@/lib/metrics";
 import type { Fixture, Player, ProjectionView } from "@/lib/types";
-import { PlayerFlags, fixtureLabel, Kit } from "./player-context";
+import { PlayerFlags, fixtureLabel, Kit, normalizeName } from "./player-context";
 
 export default function TransferFinder({ players, data, fixtures, onCompare }: {
  players: Player[];
@@ -21,7 +21,7 @@ export default function TransferFinder({ players, data, fixtures, onCompare }: {
  const outgoing = players.find(player => player.id === outgoingId);
  const baseline = projectionTotal(outgoing && rows.get(outgoing.id), weeks, "points");
  const shortlist = query.trim() && !outgoing ? players.filter(player =>
-  `${player.name} ${player.fullName}`.toLowerCase().includes(query.trim().toLowerCase())
+  normalizeName(`${player.name} ${player.fullName}`).includes(normalizeName(query))
  ).slice(0, 6) : [];
  const maxPrice = Number(budget);
  const replacements = outgoing && baseline != null && budget.trim() && maxPrice > 0 ? players.flatMap(player => {
