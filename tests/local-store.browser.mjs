@@ -36,7 +36,8 @@ const seedTab=async(page,s=season)=>{await page.goto(origin);await page.evaluate
   };}
 },{s,baseline});};
 try{
-  try{browser=await chromium.launch({channel:process.env.FK_CHROME_CHANNEL||"chrome",headless:true});}catch{browser=await chromium.launch({headless:true});}
+  if (process.env.FK_CHROME_PATH) browser=await chromium.launch({executablePath:process.env.FK_CHROME_PATH,headless:true,args:["--no-sandbox"]});
+  else try{browser=await chromium.launch({channel:process.env.FK_CHROME_CHANNEL||"chrome",headless:true});}catch{browser=await chromium.launch({headless:true});}
   const ctx=await browser.newContext();const a=await ctx.newPage(),b=await ctx.newPage();
   await seedTab(a);await seedTab(b);
   await a.evaluate(async()=>{await window.db.addWatch(1,window.base);await window.db.addWatch(1,window.base);
