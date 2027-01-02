@@ -119,7 +119,9 @@ export default function Navigation({ tab, go, players, onPlayer, count, updated,
       {stale && <p className="warning">Player data is over 48 hours old.</p>}
       <h3>Projected points (xPts)</h3><p>Forecasts estimate future returns. The squad total doubles the captain’s points and excludes the bench. Individual player values are shown before doubling.</p>
       <h3>Season statistics</h3><p>Points and minutes are recorded results. xG and xA measure expected goals and assists. DEFCON counts defensive contributions.</p>
-      <h3>Plan a transfer</h3><p>Open Transfer Finder in Projections to compare a replacement against keeping your player. H means home and A means away. A dash means data is unavailable.</p>
+      <h3>Historical periods and fixtures</h3><p>Season totals can include a provisional round. Last 3, 5 or 8 uses checked rounds only. DEFCON success means at least 10 contributions for a defender, 12 for a midfielder or forward. Fixtures show modelled probabilities, not official difficulty. H and A mean home and away; a blank is confirmed, while a dash means unknown.</p>
+      <h3>Plan a transfer</h3><p>Standalone Finder compares buy-price assumptions. In My Team, enter actual sale prices, bank and free transfers, then compare holding with up to two simultaneous moves. A move beyond your free transfers costs four points. No transfer or chip is executed.</p>
+      <h3>Your device and your records</h3><p>Squads, watch baselines and tracked ideas stay in this browser. Anyone using its profile can see them. Remove a star, clear your squad, or remove one tracked decision separately. Clearing site data can remove all three. Accuracy evaluates only forecasts captured privately before the deadline.</p>
       <Dialog.Close className="dialog-close" aria-label="Close"><X size={20}/></Dialog.Close>
      </Dialog.Content></Dialog.Portal>
     </Dialog.Root>

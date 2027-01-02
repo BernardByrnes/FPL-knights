@@ -40,10 +40,17 @@ if(!live){
 const server=spawn(process.execPath,[...(live?[]:['--import',resolve('scripts/qa-outbound.mjs')]),resolve(root,'node_modules/next/dist/bin/next'),'start','-H','127.0.0.1','-p',String(port)],{cwd:scratch,env,windowsHide:true});let output='';
 server.stdout.on('data',b=>output+=b);server.stderr.on('data',b=>output+=b);
 const closed=new Promise(r=>server.once('exit',code=>r(code)));
-const run=async f=>{const p=spawn(process.execPath,[f],{cwd:root,env,stdio:'inherit',windowsHide:true});const code=await new Promise((r,j)=>{p.once('error',j);p.once('exit',r)});assert.equal(code,0,f)};
+const run=async(f,overrides={},args=[])=>{const p=spawn(process.execPath,[f,...args],{cwd:root,env:{...env,...overrides},stdio:'inherit',windowsHide:true});const code=await new Promise((r,j)=>{p.once('error',j);p.once('exit',r)});assert.equal(code,0,f)};
 try{
  let ready=false;for(let n=0;n<120;n++){if(server.exitCode!==null)throw Error('Server exited: '+output.slice(-1000));try{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(r.status===200){await r.arrayBuffer();ready=true;break}}catch{}await delay(300)}
- assert.ok(ready,'Owned server did not become ready');await run('scripts/browser-check.mjs');await run('scripts/decision-browser.mjs'); if(!live) {const {checkAdviceClock}=await import('./advice-browser.mjs');await checkAdviceClock({url,evidence});const {checkAccuracyJourney}=await import('./accuracy-journey.mjs');await checkAccuracyJourney({url,evidence,history,channel:env.FK_QA_CHANNEL});}
+ assert.ok(ready,'Owned server did not become ready');await run('scripts/browser-check.mjs');await run('scripts/decision-browser.mjs'); if(!live) {const {checkAdviceClock}=await import('./advice-browser.mjs');await checkAdviceClock({url,evidence});const {checkAccuracyJourney}=await import('./accuracy-journey.mjs');await checkAccuracyJourney({url,evidence,history,channel:env.FK_QA_CHANNEL});
+  if(!process.argv.includes('--core')){
+   await run('tests/local-store.browser.mjs',{FK_CHROME_PATH:env.FK_QA_BROWSER||''});
+   await run('tests/local-team-ui.browser.mjs',{FK_CHROME_PATH:env.FK_QA_BROWSER||''});
+   await run('scripts/qa-journeys-extra.mjs');
+   await run('scripts/planner-journeys.mjs',{FK_PLANNER_TRACKING:'1',FK_QA_DIR:join(evidence,'planner'),FK_HISTORY_DIR:'',FK_QA_HISTORY_ROOT:''});
+  }
+ }
  if(!live){const calls=(await readFile(join(evidence,'calls.ndjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line).label);for(const label of ['season','metadata','forecast'])assert.ok(calls.includes(label),'missing intercept '+label);}
  await cp(resolve(root,'artifacts'),join(evidence,'screenshots'),{recursive:true});
  console.log('Real application journeys passed:',live?'live feeds':'controlled external feeds',evidence);
