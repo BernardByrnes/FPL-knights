@@ -574,7 +574,7 @@ async function combined(browser, url, evidence, files, log) {
     await search.fill(player.name);
     const result = button(page.locator(".transfer-panel .search-results"), new RegExp("^" + rx(player.name) + "\\s*" + rx(player.team) + "\\b", "i"));
     await uiClick(result, true);
-    const horizon = page.getByLabel("Forecast window", { exact: true });
+    const horizon = page.locator(".transfer-panel").getByLabel(/^Forecast window/);
     assert.deepEqual(await horizon.locator("option").evaluateAll(options => options.map(o => o.value)), ["1", "2"], "GW37 should offer exactly two windows");
     await horizon.selectOption("2");
     assert.equal(await horizon.inputValue(), "2");
@@ -769,7 +769,7 @@ export async function checkTrackedApp({ url, evidence, input }) {
     assert.deepEqual(first[0].original.map(w => w.score), [71, 69]);
     assert.deepEqual(first[0].proposed.map(w => w.score), [80, 66]);
     assert.deepEqual(await commitIdea(page, card, 2), first, "Duplicate decision changed durable identity or row bytes");
-    await transfers(page).getByLabel("Forecast horizon", { exact: true }).selectOption("1");
+    await transfers(page).getByLabel(/^Forecast horizon/).selectOption("1");
     card = await calc(page);
     const two = await commitIdea(page, card, 3);
     assert.equal(two.length, 2);
