@@ -427,6 +427,7 @@ function fixtureEdgeInput(original, variant) {
   const a = pair(37, "a", "ARS", "BRE", .8, .8);
   // ARS is on the away side, with 20% for both metrics.
   const b = pair(37, "b", "COV", "ARS", .8, .8);
+  Object.assign(b.model[1], { toScore: .2, cleanSheet: .2 });
   const c = pair(38, "c", "BRE", "COV", .65, .35);
   const last = pair(38, "last", "ARS", "BRE", .65, .35);
   if (variant === "double" || variant === "incomplete") {
