@@ -9,3 +9,4 @@ summaries.csv
 gw1.csv
 fixtures1.csv
 artifacts/
+/next-env.d.ts

@@ -13,16 +13,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm install --no-save --package-lock=false playwright
       - run: npx playwright install --with-deps chromium
       - run: npm run build
-      - name: Start site
-        run: |
-          npm run start > /tmp/fpl-knights-server.log 2>&1 &
-          for i in {1..60}; do curl -fsS http://127.0.0.1:3000 >/dev/null && exit 0; sleep 2; done
-          cat /tmp/fpl-knights-server.log
-          exit 1
-      - run: node scripts/browser-check.mjs
+      - run: npm run test:journeys
       - uses: actions/upload-artifact@v4
         if: always()
         with:

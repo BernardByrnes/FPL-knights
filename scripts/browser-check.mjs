@@ -4,7 +4,7 @@ const data=JSON.parse(await readFile("public/data/season.json","utf8"));
 const ranked=[...data.players].filter(p=>p.points!=null).sort((a,b)=>b.points-a.points);
 const selected=ranked.filter(p=>data.players.filter(q=>q.name===p.name).length===1).slice(0,4);
 const [first,second]=selected;
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true,executablePath:process.env.FK_QA_BROWSER||undefined,channel:process.env.FK_QA_CHANNEL||undefined});
 await mkdir("artifacts",{recursive:true});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 async function checkNoSourceReferences(){
@@ -13,7 +13,7 @@ async function checkNoSourceReferences(){
 }
 const errors=[]; page.on("pageerror",e=>errors.push(e.message));
 page.on("console",message=>{if(message.type()==="error" && /hydration|whitespace text nodes|cannot be a child|cannot be a descendant/i.test(message.text())) errors.push(message.text());});
-const response=await page.goto("http://127.0.0.1:3000",{waitUntil:"networkidle"});
+const response=await page.goto(process.env.FK_QA_URL||"http://127.0.0.1:3000",{waitUntil:"networkidle"});
 const headers=response.headers();
 if(!headers["cache-control"]?.includes("no-store"))throw Error("The dashboard HTML must not be cached");
 if(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme)!=="dark")throw Error("Expected dark theme");
