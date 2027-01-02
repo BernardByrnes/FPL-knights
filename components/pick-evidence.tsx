@@ -17,7 +17,7 @@ export function PickActions({player,onPlayer,onCompare,onToggleWatch,watchedIds,
   return <div className={styles.actions}>
     {onPlayer&&<button type="button" onClick={()=>onPlayer(player)} aria-label={"View profile for "+player.name}>Profile</button>}
     {onCompare&&<button type="button" onClick={()=>onCompare(player)} disabled={canCompare?!canCompare(player):false} aria-label={"Compare "+player.name}>Compare</button>}
-    {onToggleWatch&&<button type="button" aria-label={(starred?"Remove ":"Add ")+player.name+(starred?" from watchlist":" to watchlist")}
+    {onToggleWatch&&<button type="button" aria-label={(starred?"Unwatch ":"Watch ")+player.name+" ("+player.team+")"}
       aria-pressed={starred} onClick={()=>onToggleWatch(player)}>{starred?"★ Watching":"☆ Watch"}</button>}
   </div>;
 }
