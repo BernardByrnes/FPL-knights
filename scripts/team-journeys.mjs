@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
@@ -25,7 +25,7 @@ input.csv=input.csv.split("\n").map((line,i)=>i===0?line:
   line.startsWith('"'+first+'",')?line.replace('"Planner 01"','"QA Namesake"'):
   line.startsWith('"'+second+'",')?line.replace('"Planner 02"','"QA Namesake"'):
   line.startsWith('"'+wrong.id+'",')?line.replace('"'+oldWrongName.replaceAll('"','""')+'"','"QA Wrong Role"'):line).join("\n");
-const season=input.season.season, target=input.target;
+const season=input.season.season;
 const label=id=>{const p=input.season.players.find(x=>x.id===id);assert.ok(p);return p.name+" ("+p.team+")";};
 const display=id=>input.season.players.find(x=>x.id===id).name;
 assert.notEqual(label(first),label(second));
@@ -56,7 +56,7 @@ function hold(tag,ids,gw=36){
   gate.set(entryId,{tag,arrived,answer});
   return {entryId,ready,release:()=>respond({season,gw,ids})};
 }
-let scratch,server,exit,browser,log="";
+let scratch,server,exit,browser,page,log="";
 try{
   const reservation=createServer(), port=await bind(reservation);await close(reservation);
   const url="http://127.0.0.1:"+port;
@@ -82,7 +82,7 @@ try{
   assert.ok(ready,"Production app did not reach 200");
   browser=await chromium.launch({headless:true,executablePath:process.env.FK_QA_BROWSER||process.env.FK_CHROME_PATH||undefined,channel:process.env.FK_QA_CHANNEL||undefined});
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
-  const page=await context.newPage();page.setDefaultTimeout(10000);
+  page=await context.newPage();page.setDefaultTimeout(10000);
   const network=[],errors=[];
   page.on("pageerror",e=>errors.push(e.message));page.on("request",r=>{
     const u=new URL(r.url());
@@ -148,12 +148,12 @@ try{
   await b("Save team",squad).click();await expect(squad.getByText(/Correct the roster/)).toBeVisible();
   for(const id of input.ids.slice(2))await select(id);
   await b("Swap "+label(old),squad).click();
-  await squad.getByLabel("Position",{exact:true}).selectOption("Defender");
+  await squad.getByRole("combobox",{name:"Position",exact:true}).selectOption("Defender");
   await select(wrong.id,"Select");
   await expect(squad.getByRole("list",{name:"Roster issues"})).toContainText("Select 3 in Forward.");
   await b("Save team",squad).click();assert.equal((await readRows()).team.length,0);
   await b("Swap "+label(wrong.id),squad).click();
-  await squad.getByLabel("Position",{exact:true}).selectOption("Forward");await select(old,"Select");
+  await squad.getByRole("combobox",{name:"Position",exact:true}).selectOption("Forward");await select(old,"Select");
   assert.deepEqual(await ids(draft),input.ids);
   await openFinance();await bank.fill("1.6");await b("Save team",squad).click();await expect(saved).toBeVisible();
   const original=(await readRows()).team[0];assert.equal(original.bank10,16);assert.deepEqual(original.ids,input.ids);
@@ -212,6 +212,10 @@ try{
   await writeFile(join(evidence,"a15-production.json"),JSON.stringify({checks,calls,network,chromium:browser.version()},null,2));
   console.log("A15 production Next browser PASS:",checks.join("; "));
   await context.close();
+}catch(error){
+  await writeFile(join(evidence,"failure.txt"),String(error?.stack??error));
+  if(page)await writeFile(join(evidence,"failure-aria.txt"),await page.locator("body").ariaSnapshot().catch(()=>"unavailable"));
+  throw error;
 }finally{
   await browser?.close();
   server?.kill();
