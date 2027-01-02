@@ -3,6 +3,10 @@ import { mkdir, writeFile, rename, readFile } from "node:fs/promises";
 import Papa from "papaparse";
 import { estimateTeamChances } from "./team-chances.mjs";
 import { validateCompleted } from "./validation.mjs";
+import { leagueFixtures, coverage, buildWeekContext, whole } from "./season-enrichment.mjs";
+import { validSeason } from "../lib/data-validation.ts";
+import { isDeepStrictEqual } from "node:util";
+const optionalCsv = async(path,fields) => {try {return await csv(path,fields);}catch(e){console.warn("Optional enrichment not available: "+path+" ("+e.message+")");return []}};
 const season = "2026-2027";
 const commit = process.env.FPL_SOURCE_COMMIT || execFileSync("git", ["ls-remote", "https://github.com/olbauday/FPL-Core-Insights.git", "refs/heads/main"], {encoding:"utf8"}).trim().split(/\s+/)[0];
 if (!/^[a-f0-9]{40}$/.test(commit)) throw Error("Could not determine upstream commit");
@@ -29,20 +33,15 @@ const done = summaries.filter(x => x.finished === "True" && x.data_checked === "
 validateCompleted(done, snapshotGameweek);
 const next = summaries.find(x=>x.is_next === "True");
 const upcoming = next ? number(next.id, "next gameweek") : null;
+const fixtureCoverage={}, results=[], checkedMatchIds=new Set();
 const fixtures = (await Promise.all(
  Array.from({length: upcoming ? Math.min(5, 39 - upcoming) : 0}, (_, index) => upcoming + index).map(async gw => {
-  try {
-   const rows = await csv(`By Gameweek/GW${gw}/fixtures.csv`, ["gameweek","tournament","home_team","away_team"]);
-   return rows.filter(row => row.tournament === "prem" && Number(row.gameweek) === gw).map(row => {
-    const home = teamMap.get(Number(row.home_team))?.short_name;
-    const away = teamMap.get(Number(row.away_team))?.short_name;
-    if (!home || !away || home === away) throw Error(`Invalid fixture team in GW${gw}`);
-    return {gw,home,away};
-   });
-  } catch (error) {
-   console.warn(`Upcoming GW${gw} fixtures unavailable: ${error.message}`);
-   return [];
-  }
+  let rows;
+  try{ rows=await csv(`By Gameweek/GW${gw}/fixtures.csv`, ["gameweek","tournament","home_team","away_team","match_id"]); }
+  catch(error){console.warn(`Upcoming GW${gw} fixtures unavailable: ${error.message}`);fixtureCoverage[gw]="unknown";return [];}
+  const league=leagueFixtures(rows,gw,teamMap);
+  fixtureCoverage[gw]=coverage(league,[...teamMap.values()].map(t=>t.short_name));
+  return league.map(({gw,home,away,matchId})=>({gw,home,away,matchId}));
  })
 )).flat();
 const weekly = new Map();
@@ -59,8 +58,12 @@ function recordFinishedMatches(fixtures) {
  }
 }
 for (const gw of done) {
- const [rows,fixtures] = await Promise.all([csv(`By Gameweek/GW${gw}/player_gameweek_stats.csv`,["id","gw","event_points","minutes","expected_goals","expected_assists"]), csv(`By Gameweek/GW${gw}/fixtures.csv`,["gameweek","tournament","home_team","away_team","finished"])]);
- const league = fixtures.filter(f=>f.tournament === "prem" && number(f.gameweek,"fixture gameweek")===gw);
+ const [rows,fixtures,historic,matchStats] = await Promise.all([csv(`By Gameweek/GW${gw}/player_gameweek_stats.csv`,["id","gw","event_points","minutes","expected_goals","expected_assists"]), csv(`By Gameweek/GW${gw}/fixtures.csv`,["gameweek","tournament","home_team","away_team","finished","match_id"]),optionalCsv(`By Gameweek/GW${gw}/players.csv`,["player_id","team_code","position"]),optionalCsv(`By Gameweek/GW${gw}/playermatchstats.csv`,["player_id","match_id","minutes_played","goals","total_shots"])]);
+ const verified=leagueFixtures(fixtures,gw,teamMap);
+ // Preserve the original training order, including floating-point summation order.
+ const league=fixtures.filter(f=>f.tournament==='prem');
+ for(const f of verified){if(checkedMatchIds.has(f.matchId))throw Error("Duplicate checked match identity: "+f.matchId);checkedMatchIds.add(f.matchId);results.push({gw,matchId:f.matchId,home:f.home,away:f.away,homeScore:whole(f.source.home_score,"home score"),awayScore:whole(f.source.away_score,"away score")});}
+ const makeWeek=buildWeekContext(gw,historic,matchStats,verified,teamMap,playerMap);
  if (!league.length || league.some(f=>f.finished !== "True" || !teamMap.has(number(f.home_team,"fixture home")) || !teamMap.has(number(f.away_team,"fixture away")))) throw Error(`GW${gw}: incomplete or invalid Premier League fixtures`);
  recordFinishedMatches(league);
  for (const match of league) {
@@ -72,7 +75,7 @@ for (const gw of done) {
   });
  }
  const map=unique(rows,"id",`GW${gw}`); for (const [id,row] of map) { if (!playerMap.has(id) || number(row.gw,"gw") !== gw) throw Error(`GW${gw}: unknown player or mismatched week ${id}`); }
- weekly.set(gw,map); console.log(`Validated GW${gw}: ${map.size} players, ${league.length} PL fixtures`);
+ weekly.set(gw,new Map([...map].map(([id,r])=>[id,makeWeek(id,r)]))); console.log(`Validated GW${gw}: ${map.size} players, ${league.length} PL fixtures`);
 }
 // A season snapshot may already include results from a round that is still being checked.
 let clubMatchesVerified = true;
@@ -99,7 +102,7 @@ for (const [id,p] of playerMap) { const s=statMap.get(id); if (!s) continue; con
   transfersIn:number(s.transfers_in_event,"transfers in"),
   transfersOut:number(s.transfers_out_event,"transfers out"),
   priceChange:number(s.cost_change_event,"price change"),
-  weeks:done.flatMap(gw=>{const r=weekly.get(gw).get(id); return r ? [{gw,points:number(r.event_points,"points"),minutes:number(r.minutes,"minutes"),xg:number(r.expected_goals,"xg"),xa:number(r.expected_assists,"xa")}] : [];})}); }
+  weeks:done.flatMap(gw=>{const r=weekly.get(gw).get(id);return r?[r]:[];})}); }
 if (players.length < 100 || statMap.size !== players.length) throw Error(`Incomplete identity join: ${players.length}/${statMap.size}`);
 if (snapshotGameweek === done.at(-1)) {
  for (const player of players) {
@@ -109,9 +112,11 @@ if (snapshotGameweek === done.at(-1)) {
  }
 }
 players.sort((a,b)=>a.id-b.id);
-const teamChances = estimateTeamChances(leagueXg, fixtures.filter(fixture=>fixture.gw===upcoming));
-const output={season,snapshotGameweek,sourceCommit:commit,updatedAt:new Date().toISOString(),completedGameweeks:done,nextGameweek:next?number(next.id,"next"):null,deadline:next?.deadline_time||null,fixtures,teamChances,players};
+const teamChances=estimateTeamChances(leagueXg,fixtures);
+const roundDeadlines=summaries.map(r=>({gw:Number(r.id),deadline:r.deadline_time})).filter(r=>Number.isInteger(r.gw)&&r.gw>=1&&r.gw<=38&&Number.isFinite(Date.parse(r.deadline))).sort((a,b)=>a.gw-b.gw);
+const output={schemaVersion:2,fixtureCoverage,results,roundDeadlines,season,snapshotGameweek,sourceCommit:commit,updatedAt:new Date().toISOString(),completedGameweeks:done,nextGameweek:next?number(next.id,"next"):null,deadline:next?.deadline_time||null,fixtures,teamChances,players};
+if(!validSeason(output))throw Error("Generated data violates the season v2 contract");
 await mkdir("public/data",{recursive:true});
 // Do not churn the dataset when the upstream commit is unchanged.
-try { const previous=JSON.parse(await readFile("public/data/season.json","utf8")); if(previous.sourceCommit===commit && JSON.stringify(previous.fixtures)===JSON.stringify(fixtures) && JSON.stringify(previous.teamChances)===JSON.stringify(teamChances) && previous.players[0]?.yellowCards!==undefined && previous.players[0]?.clubMatchesPlayed===players[0]?.clubMatchesPlayed) { console.log("Already current; preserving original update timestamp"); process.exit(0); } } catch {}
+try { const previous=JSON.parse(await readFile("public/data/season.json","utf8")); if(isDeepStrictEqual({...previous,updatedAt:null},JSON.parse(JSON.stringify({...output,updatedAt:null})))) { console.log("Already current; preserving original update timestamp"); process.exit(0); } } catch {}
 await writeFile("public/data/season.json.tmp",JSON.stringify(output)); await rename("public/data/season.json.tmp","public/data/season.json"); console.log(`Published ${players.length} players from ${commit}`);

@@ -1,9 +1,10 @@
 import Papa from "papaparse";
+import {windowGws} from './advice';
 import type { ProjectionRow } from "./types";
 export function parseProjections(csv:string,start:number):{gameweeks:number[];rows:ProjectionRow[]}{
  const parsed=Papa.parse<Record<string,string>>(csv,{header:true,skipEmptyLines:true,transformHeader:h=>h.trim()});
  if(parsed.errors.length) throw Error("Malformed projections CSV");
- const gameweeks=Array.from({length:Math.min(5,39-start)},(_,i)=>start+i);
+ const gameweeks=windowGws(start);
  if(start<1||start>38||gameweeks.length===0)throw Error("Invalid projection gameweek");
  const headers=parsed.meta.fields||[];for(const col of ["ID","Name","Team","Pos","BV","SV",...gameweeks.flatMap(g=>[`${g}_Pts`,`${g}_xMins`])])if(!headers.includes(col))throw Error(`Missing projection column: ${col}`);
  const numeric=(s:string,min:number,max:number)=>{if(!s?.trim())return null;const n=Number(s);if(!Number.isFinite(n)||n<min||n>max)throw Error(`Invalid projection value: ${s}`);return n};

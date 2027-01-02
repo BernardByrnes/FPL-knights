@@ -60,7 +60,7 @@ export default function OverviewRankings({ players, forecastGameweeks, teamChanc
  return <section aria-labelledby="overview-rankings-title">
   <h2 className="overview-rankings-title" id="overview-rankings-title">Player rankings &amp; team chances</h2>
   <div className="category-grid">
-   <RankingTable title="xPts" period={forecastPeriod} rows={playerRows("projectedPoints", 2)}/>
+   <RankingTable title="xPts" period={forecastPeriod} rows={forecastGameweeks.length?playerRows("projectedPoints", 2):[]}/>
    <RankingTable title="DEFCON" period="Season" rows={playerRows("defensive", 0)}/>
    <RankingTable title="Clean sheet" period={period} rows={teamRows("cleanSheet")}/>
    <RankingTable title="To score" period={period} rows={teamRows("toScore")}/>

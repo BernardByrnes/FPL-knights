@@ -32,7 +32,7 @@ export function estimateTeamChances(history, fixtures) {
  const relativeRate = (entry, field, average) =>
   (entry[field] + PRIOR_MATCHES * average) / ((entry.played + PRIOR_MATCHES) * average);
 
- return fixtures.flatMap(({ gw, home, away }) => {
+ return fixtures.flatMap(({ gw, home, away, matchId }) => {
   const atHome = homeRecords.get(home);
   const awayFromHome = awayRecords.get(away);
   if (!atHome || !awayFromHome || atHome.played < MIN_VENUE_MATCHES || awayFromHome.played < MIN_VENUE_MATCHES) return [];
@@ -42,8 +42,8 @@ export function estimateTeamChances(history, fixtures) {
   const awayZero = Math.exp(-awayGoals);
 
   return [
-   { gw, team: home, opponent: away, atHome: true, cleanSheet: awayZero, toScore: 1 - homeZero },
-   { gw, team: away, opponent: home, atHome: false, cleanSheet: homeZero, toScore: 1 - awayZero },
+   { gw, ...(matchId ? {matchId} : {}), team: home, opponent: away, atHome: true, cleanSheet: awayZero, toScore: 1 - homeZero },
+   { gw, ...(matchId ? {matchId} : {}), team: away, opponent: home, atHome: false, cleanSheet: homeZero, toScore: 1 - awayZero },
   ];
  });
 }

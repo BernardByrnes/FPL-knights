@@ -34,7 +34,7 @@ const closed=new Promise(r=>server.once('exit',code=>r(code)));
 const run=async f=>{const p=spawn(process.execPath,[f],{cwd:root,env,stdio:'inherit',windowsHide:true});const code=await new Promise((r,j)=>{p.once('error',j);p.once('exit',r)});assert.equal(code,0,f)};
 try{
  let ready=false;for(let n=0;n<120;n++){if(server.exitCode!==null)throw Error('Server exited: '+output.slice(-1000));try{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(r.status===200){await r.arrayBuffer();ready=true;break}}catch{}await delay(300)}
- assert.ok(ready,'Owned server did not become ready');await run('scripts/browser-check.mjs');await run('scripts/decision-browser.mjs');
+ assert.ok(ready,'Owned server did not become ready');await run('scripts/browser-check.mjs');await run('scripts/decision-browser.mjs'); if(!live) {const {checkAdviceClock}=await import('./advice-browser.mjs');await checkAdviceClock({url,evidence});}
  if(!live){const calls=(await readFile(join(evidence,'calls.ndjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line).label);for(const label of ['season','metadata','forecast'])assert.ok(calls.includes(label),'missing intercept '+label);}
  await cp(resolve(root,'artifacts'),join(evidence,'screenshots'),{recursive:true});
  console.log('Real application journeys passed:',live?'live feeds':'controlled external feeds',evidence);
