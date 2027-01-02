@@ -10,9 +10,9 @@ import ScoringTrends from "./scoring-trends";
 import OverviewRankings from "./overview-rankings";
 import WatchButton from "./watch-button";
 import Watchlist from "./watchlist";
-import MyTeamEditor from "./my-team-editor";
+import MyTeamEditor from "./my-team";
 import PlannerStudio, {type TrackPlan} from "./planner-studio";
-import AccuracyPanel from "./accuracy-panel";
+import AccuracyPanel from "./accuracy";
 import TrackedDecisions from "./tracked-decisions";
 import type {AccuracySummary} from "@/lib/accuracy-reader.mjs";
 import type {IdeaWeek} from "@/lib/local-idea";
@@ -81,7 +81,7 @@ export default function Dashboard({data,projections,squad,accuracy}:{data:Datase
  const switchProj=(part:typeof projSub)=>{setProjSub(part);if(part==="optimiser")setPlanSection("optimiser");};
  const editSquad=()=>{setPreview(null);setTeamSub("squad");setEditRequest(n=>n+1);switchTab("team");};
  const finder=()=>{if(advice.current()!=="ready")return;switchTab("projections");switchProj("forecasts");setShowFinder(true)};
- const validPreview=preview&&preview.season===data.season&&preview.gw===data.nextGameweek&&preview.datasetAt===data.updatedAt&&preview.forecastAt===(projections?.updatedAt??null);
+ const validPreview=preview&&preview.season===data.season&&preview.gw===data.nextGameweek&&preview.datasetAt===(data.revision??data.updatedAt)+"|"+data.updatedAt&&preview.forecastAt===((projections?.revision??"")+"|"+(projections?.updatedAt??""));
  const planKind=tab==="team"&&(teamSub==="transfers"||teamSub==="lineup")?teamSub:tab==="projections"&&projSub==="optimiser"?"optimiser":planSection;
  const shownTeam=planKind==="lineup"&&validPreview?preview.team:personal.team;
  const showPlan=(tab==="team"&&(teamSub==="lineup"||teamSub==="transfers"))||(tab==="projections"&&projSub==="optimiser");
@@ -127,7 +127,7 @@ export default function Dashboard({data,projections,squad,accuracy}:{data:Datase
   teamChances={ready?data.teamChances?.filter(c=>c.gw===data.nextGameweek):[]} gameweek={data.nextGameweek} onSelect={setDetail}/>
  <div className="overview-grid"><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
  {tab==="team"&&<div className="decision-segments" role="group" aria-label="My Team tools"><button aria-pressed={teamSub==="squad"} onClick={()=>switchTeam("squad")}>Squad</button><button aria-pressed={teamSub==="lineup"} onClick={()=>switchTeam("lineup")}>Lineup</button><button aria-pressed={teamSub==="transfers"} onClick={()=>switchTeam("transfers")}>Transfers</button><button aria-pressed={teamSub==="tracked"} onClick={()=>switchTeam("tracked")}>Tracked decisions</button></div>}
- <MyTeamEditor key={data.season} data={data} store={personal.store} saved={personal.team} onSaved={()=>{setPreview(null);void personal.refresh()}} editRequest={editRequest} active={tab==="team"&&teamSub==="squad"&&personal.ready} onPreviewLineup={ids=>{setPreview({season:data.season,gw:data.nextGameweek,datasetAt:data.updatedAt,forecastAt:projections?.updatedAt??null,team:{ids:[...ids],sell10:{},bank10:null,ft:null,financeGW:null,revision:"preview:"+ids.join(","),preview:true}});switchTeam("lineup")}}/>
+ <MyTeamEditor key={data.season} data={data} store={personal.store} saved={personal.team} onSaved={()=>{setPreview(null);void personal.refresh()}} editRequest={editRequest} active={tab==="team"&&teamSub==="squad"&&personal.ready} onPreviewLineup={ids=>{setPreview({season:data.season,gw:data.nextGameweek,datasetAt:(data.revision??data.updatedAt)+"|"+data.updatedAt,forecastAt:(projections?.revision??"")+"|"+(projections?.updatedAt??""),team:{ids:[...ids],sell10:{},bank10:null,ft:null,financeGW:null,revision:"preview:"+ids.join(","),preview:true}});switchTeam("lineup")}}/>
  {showPlan&&planKind==="lineup"&&preview&&!validPreview&&<p className="data-warning" role="status">The dataset changed. This unsaved lineup preview expired. Open Squad and preview again.</p>}
  {tab==="projections"&&<div className="decision-segments" role="group" aria-label="Projection tools"><button aria-pressed={projSub==="forecasts"} onClick={()=>switchProj("forecasts")}>Forecasts</button><button aria-pressed={projSub==="optimiser"} onClick={()=>switchProj("optimiser")}>Optimiser</button><button aria-pressed={projSub==="accuracy"} onClick={()=>switchProj("accuracy")}>Accuracy</button></div>}
  <PlannerStudio section={planKind} active={showPlan} data={data} projections={projections} team={shownTeam} adviceReady={ready&&!(planKind==="lineup"&&preview&&!validPreview)} current={()=>advice.current()==="ready"} onEdit={editSquad} onProfile={profile} onCompare={jumpCompare} onFinder={finder} onTrack={personal.store&&personal.team?track:undefined}/>

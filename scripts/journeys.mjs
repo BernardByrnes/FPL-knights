@@ -45,8 +45,10 @@ try{
  let ready=false;for(let n=0;n<120;n++){if(server.exitCode!==null)throw Error('Server exited: '+output.slice(-1000));try{const r=await fetch(url,{signal:AbortSignal.timeout(15000)});if(r.status===200){await r.arrayBuffer();ready=true;break}}catch{}await delay(300)}
  assert.ok(ready,'Owned server did not become ready');await run('scripts/browser-check.mjs');await run('scripts/decision-browser.mjs'); if(!live) {const {checkAdviceClock}=await import('./advice-browser.mjs');await checkAdviceClock({url,evidence});const {checkAccuracyJourney}=await import('./accuracy-journey.mjs');await checkAccuracyJourney({url,evidence,history,channel:env.FK_QA_CHANNEL});
   if(!process.argv.includes('--core')){
+   await run('scripts/data-journeys.mjs');
    await run('tests/local-store.browser.mjs',{FK_CHROME_PATH:env.FK_QA_BROWSER||''});
    await run('tests/local-team-ui.browser.mjs',{FK_CHROME_PATH:env.FK_QA_BROWSER||''});
+   const {checkPlayerJourneys}=await import('./player-journeys.mjs');await checkPlayerJourneys({url,evidence,serverRoot:scratch,channel:env.FK_QA_CHANNEL});
    await run('scripts/qa-journeys-extra.mjs');
    await run('scripts/planner-journeys.mjs',{FK_PLANNER_TRACKING:'1',FK_QA_DIR:join(evidence,'planner'),FK_HISTORY_DIR:'',FK_QA_HISTORY_ROOT:''});
   }

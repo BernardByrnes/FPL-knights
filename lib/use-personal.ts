@@ -12,7 +12,9 @@ export function usePersonal(data:DatasetView|null,projection:ProjectionView|null
   const n=++counter.current;
   try{const [watch,team,ideas]=await Promise.all([db.readWatch(),db.readTeam(),db.readIdeas()]);
    if(service.current===db&&counter.current===n)setSnap({season,ready:true,store:db,watch,team,ideas});
-  }catch{if(service.current===db&&counter.current===n)setMessage(SAVING_UNAVAILABLE);}
+  }catch{if(service.current===db&&counter.current===n){
+     setMessage(SAVING_UNAVAILABLE);setSnap(last=>({...((last.season===season)?last:empty),season,ready:true,store:null}));
+   }}
  },[season]);
  useEffect(()=>{
   let alive=true;let opened:LocalStore|null=null;let unsub:(()=>void)|undefined;
