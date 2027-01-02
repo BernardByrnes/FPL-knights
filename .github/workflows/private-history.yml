@@ -1,0 +1,28 @@
+name: Private FPL forecast history
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fk-private-forecast-history
+  cancel-in-progress: false
+jobs:
+  private-history:
+    if: ${{ vars.FK_HISTORY_ENABLED == '1' && github.ref_protected && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    runs-on: [self-hosted, fk-history]
+    timeout-minutes: 15
+    env:
+      FK_HISTORY_ENABLED: ${{ vars.FK_HISTORY_ENABLED }}
+      FK_HISTORY_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Capture and score in operator-owned private storage
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/history-job.mjs
