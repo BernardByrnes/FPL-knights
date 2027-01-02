@@ -5,6 +5,7 @@ import { chooseLineup, type PlanInput, type TransferChoice, type WeekLineup } fr
 import { namedLineupIssue, planningView, type PlannerData, type PlannerTeam } from "../lib/planning-view";
 import type { DatasetView, ProjectionView } from "../lib/types";
 import PlannerLineup from "./planner-lineup";
+import TeamTransfers from "./team-transfers";
 import styles from "./planner-studio.module.css";
 
 export type TrackPlan = (ctx: {
@@ -60,5 +61,6 @@ export default function PlannerStudio(props: PlannerStudioProps) {
   const view = useMemo(() => planningView(data, projections, team), [data, projections, team]);
   return <div className={styles.studio} hidden={!active} data-planner-studio>
     <div hidden={section !== "lineup"}><LineupSection {...props} view={view}/></div>
+    <div hidden={section !== "transfers"}><TeamTransfers {...props} view={view} panelActive={active && section === "transfers"}/></div>
   </div>;
 }

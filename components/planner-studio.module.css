@@ -62,3 +62,17 @@
   .controls>label{flex-grow:1}
 }
 @media(prefers-reduced-motion:reduce){.studio :is(button,summary){transition:none}}
+.brief,.details{border:1px solid var(--line);border-radius:7px;padding:12px;display:grid;gap:10px;min-width:0}
+.details[open]>*+*{margin-bottom:9px}
+.details summary{cursor:pointer;display:list-item;padding:13px 2px;color:var(--accent);font-weight:600}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0}
+.metrics div{border:1px solid var(--line);border-radius:5px;background:var(--inset);padding:8px;min-width:0}
+.metrics dt{font-size:.73rem;color:var(--muted);overflow-wrap:anywhere}
+.metrics dd{font-weight:700;font-variant-numeric:tabular-nums;margin:4px 0 0;overflow-wrap:anywhere}
+.pairs,.weekScores{margin:0;padding:0;list-style:none;display:grid;gap:5px}
+.pair{display:flex;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);gap:5px 10px;padding-bottom:7px}
+.pair button{display:flex;gap:5px;align-items:center}
+.pair p:first-child{flex:1 1 100%}
+.weekScores{display:flex;flex-wrap:wrap;color:var(--muted);font-size:.78rem;gap:6px 11px}
+.weekScores b{color:var(--text)}
+@media(max-width:375px){.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
