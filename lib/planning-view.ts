@@ -31,7 +31,11 @@ export function forecastWindow(data: DatasetView, projection: ProjectionView | n
   return weeks;
 }
 const numeric = (v: number | null | undefined) => v != null && Number.isFinite(v) ? v : null;
-export function planningView(data: DatasetView, projection: ProjectionView | null, team: PlannerTeam | null): PlannerData {
+export function planningView(
+  data: DatasetView & { revision?: string },
+  projection: (ProjectionView & { revision?: string }) | null,
+  team: PlannerTeam | null,
+): PlannerData {
   const gw = forecastWindow(data, projection);
   const rows = new Map(projection?.rows.map(row => [row.id, row]));
   const players = new Map(data.players.map(p => [p.id, p]));
@@ -46,9 +50,9 @@ export function planningView(data: DatasetView, projection: ProjectionView | nul
   const owned = team?.ids.slice() ?? [];
   const byId = new Map(normalized.map(p => [p.id, p]));
   const roster = owned.flatMap(id => byId.has(id) ? [byId.get(id)!] : []);
-  const forecastRevision = projection?.updatedAt ?? "";
+  const forecastRevision = projection?.revision ?? projection?.updatedAt ?? "";
   // This revision is ephemeral and never logged or sent to a server.
-  const revision = JSON.stringify([data.season, data.nextGameweek, data.updatedAt, data.deadline, forecastRevision, gw,
+  const revision = JSON.stringify([data.season, data.nextGameweek, data.revision ?? data.updatedAt, data.updatedAt, data.deadline, forecastRevision, projection?.updatedAt, gw,
     team?.revision, owned, team?.bank10, team?.ft, team?.financeGW, team?.preview, roster.map(p => p.sell10)]);
   return { input: { season: data.season, gw, players: normalized, owned, bank10: team?.bank10,
     ft: team?.ft, financeGW: team?.financeGW }, roster, players, revision, forecastRevision };

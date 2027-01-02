@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import ts from "typescript";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -29,7 +30,20 @@ for(const [r,quota] of quotas.entries()){
 const input={season:dataset.season,gw,owned,players,ft:1,bank10:5,financeGW:20,maxMoves:2};
 const opt={budget10:1060,formation:"auto",lock:[],exclude:[],avoid:[],noDoubts:false,minMinutes:0};
 const modules=new Set(["/lib/planning","/lib/planning-lineup","/lib/planning-jobs","/lib/optimizer-validation","/lib/optimizer-engine","/workers/planner.worker","/workers/protocol"]);
-const cache=new Map(),requests=new Map();let listen=false,browser;
+const cache=new Map(),requests=new Map();
+let listen=false,browser,browserHost,memoryTimer,stallWasm=false,wasmServed=0;
+const memory=[];
+function rssTree(pid,seen=new Set()){
+  if(!Number.isInteger(pid)||pid<1||seen.has(pid))return 0;
+  seen.add(pid);
+  try{
+    const info=readFileSync("/proc/"+pid+"/status","utf8");
+    const children=readFileSync("/proc/"+pid+"/task/"+pid+"/children","utf8").trim().split(/\s+/).map(Number);
+    return (Number(info.match(/^VmRSS:\s+(\d+)/m)?.[1]??0)*1024)
+      + children.reduce((n,child)=>n+rssTree(child,seen),0);
+  }catch{return 0;}
+}
+function scalar(path){try{return readFileSync(path,"utf8").trim()}catch{return null}}
 const server=createServer(async(req,res)=>{
   const route=new URL(req.url,"http://127.0.0.1").pathname;
   try{
@@ -38,8 +52,12 @@ const server=createServer(async(req,res)=>{
     if(route==="/"){res.setHeader("Content-Type","text/html");res.end("<!doctype html><title>A22 isolated synthetic workload</title>");return;}
     if(route==="/vendor/highs-1.16.0/highs.mjs"||route==="/vendor/highs-1.16.0/highs.wasm"){
       const file=route.endsWith("wasm")?"highs.wasm":"highs.mjs";
+      res.setHeader("Cache-Control","no-store");
+      if(file.endsWith("wasm") && stallWasm)return;
       res.setHeader("Content-Type",file.endsWith("wasm")?"application/wasm":"text/javascript");
-      res.end(await readFile(resolve(pkg,file)));return;
+      res.end(await readFile(resolve(pkg,file)));
+      if(file.endsWith("wasm"))wasmServed++;
+      return;
     }
     const key=route.replace(/\.ts$/,"");if(!modules.has(key))throw Error();
     if(!cache.has(key))cache.set(key,ts.transpileModule(await readFile(resolve(root,"."+key+".ts"),"utf8"),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2020}}).outputText);
@@ -49,8 +67,14 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok)});listen=true;
   const executablePath=process.env.FK_BROWSER_PATH;
-  if(executablePath)browser=await chromium.launch({headless:true,executablePath});
-  else try{browser=await chromium.launch({headless:true})}catch{browser=await chromium.launch({headless:true,channel:"chrome"})}
+  if(executablePath)browserHost=await chromium.launchServer({headless:true,executablePath});
+  else try{browserHost=await chromium.launchServer({headless:true})}catch{browserHost=await chromium.launchServer({headless:true,channel:"chrome"})}
+  const pid=browserHost.process().pid;
+  if(process.platform==="linux"){
+    const sample=()=>{const bytes=rssTree(pid);if(bytes>0)memory.push({ms:Date.now(),bytes});};
+    sample();memoryTimer=setInterval(sample,100);
+  }
+  browser=await chromium.connect(browserHost.wsEndpoint());
   const page=await browser.newPage();
   await page.goto("http://127.0.0.1:"+server.address().port);
   const results=await page.evaluate(async({input,opt})=>{
@@ -63,13 +87,13 @@ try{
       if(cancelMs>500||!String(message).includes("cancelled"))throw Error("Cancellation did not acknowledge within 500 ms.");
       for(const mode of ["bestXI","freeHit","wildcard","transfer"]){
         for(let iteration=0;iteration<4;iteration++){
-          const start=performance.now(),options={...opt,mode},job=mode==="transfer"?{kind:"transfer",input,revision:"fixture"}:{kind:"strategy",input,options,revision:"fixture"};
+          const start=performance.now(),startedEpoch=Date.now(),options={...opt,mode},job=mode==="transfer"?{kind:"transfer",input,revision:"fixture"}:{kind:"strategy",input,options,revision:"fixture"};
           try{
             const a=await jobs.submit(job).result;
             const valid=mode==="transfer"?a?.kind!=="unavailable"&&validateTransfer(input,a):a!==null&&validatePlan(input,options,a);
             const elapsedMs=performance.now()-start;
             samples.push({mode,iteration,warmup:iteration===0,elapsedMs,valid:!!valid,within15s:elapsedMs<15000,totalPlayers:input.players.length,budget10:mode==="transfer"?input.bank10:options.budget10,
-              status:a?.status??a?.kind,score:a?.score??a?.net,weekly:a?.weeks?.map(w=>w.score),cost10:a?.cost10,remaining10:a?.remaining10,coverage:a?.coverage,
+              status:a?.status??a?.kind,startedEpoch,finishedEpoch:Date.now(),score:a?.score??a?.net,weekly:a?.weeks?.map(w=>w.score),cost10:a?.cost10,remaining10:a?.remaining10,coverage:a?.coverage,
               jsHeapBytes:performance.memory?.usedJSHeapSize??null});
           }catch(e){samples.push({mode,iteration,warmup:iteration===0,valid:false,elapsedMs:performance.now()-start,error:e.message});}
         }
@@ -77,9 +101,38 @@ try{
       return {cancelMs,samples};
     }finally{jobs.cancel();}
   },{input,opt});
+  // A separate fault case proves the timer expires on a hanging real asset request,
+  // instead of recording a fast injected error as a performance success.
+  stallWasm=true;
+  const beforeStall=requests.get("/vendor/highs-1.16.0/highs.wasm")??0;
+  const timeout=await page.evaluate(async({input,opt})=>{
+    const {PlanningJobs}=await import("/lib/planning-jobs");
+    const jobs=new PlanningJobs(), start=performance.now();
+    let message="unexpected result";
+    try{await jobs.submit({kind:"strategy",input,options:{...opt,mode:"wildcard"},revision:"controlled-timeout"}).result;}
+    catch(e){message=String(e.message);}
+    finally{jobs.cancel();}
+    return {elapsedMs:performance.now()-start,message};
+  },{input,opt});
+  const stalledRequests=(requests.get("/vendor/highs-1.16.0/highs.wasm")??0)-beforeStall;
+  const samples=results.samples.map(s=>{
+    const inRun=memory.filter(x=>x.ms>=s.startedEpoch-100&&x.ms<=s.finishedEpoch+100);
+    return {...s,browserTreePeakRssBytes:inRun.length?Math.max(...inRun.map(x=>x.bytes)):null};
+  });
   const report={boundary:"Real HiGHS and dedicated module Worker in Chromium; isolated workload (not Next delivery)",fixture:"synthetic formula; pinned 695 IDs",sha256:createHash("sha256").update(JSON.stringify(input)).digest("hex"),
-    os:os.type()+" "+os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCores:os.cpus().length,totalMemory:os.totalmem(),node:process.version,browser:browser.version(),
-    wasmRequests:requests.get("/vendor/highs-1.16.0/highs.wasm")??0,...results};
+    os:os.type()+" "+os.release(),arch:os.arch(),cpu:os.cpus()[0].model,logicalCores:os.cpus().length,availableParallelism:os.availableParallelism(),
+    totalMemory:os.totalmem(),cgroupCpuMax:scalar("/sys/fs/cgroup/cpu.max"),cgroupMemoryMax:scalar("/sys/fs/cgroup/memory.max"),node:process.version,browser:browser.version(),
+    highS:{version:"1.16.0",workersPerJob:1,solverThreads:1,seed:1},
+    browserTreePeakRssBytes:memory.length?Math.max(...memory.map(x=>x.bytes)):null,
+    memoryLimit:"Process-tree RSS sampled every 100 ms on Linux; shared pages may be counted more than once.",
+    wasmRequests:requests.get("/vendor/highs-1.16.0/highs.wasm")??0,wasmServed,
+    cancelMs:results.cancelMs,samples,timeout:{...timeout,stalledRequests}};
   console.log(JSON.stringify(report,null,2));
-  if(!report.wasmRequests||results.samples.some(s=>!s.valid||!s.within15s))process.exitCode=1;
-}finally{if(browser)await browser.close();if(listen)await new Promise((ok,fail)=>server.close(e=>e?fail(e):ok()));}
+  if(!report.wasmServed||samples.some(s=>!s.valid||!s.within15s)||stalledRequests!==1||
+     !/timed out/i.test(timeout.message)||timeout.elapsedMs<14900||timeout.elapsedMs>=16000)process.exitCode=1;
+}finally{
+  if(memoryTimer)clearInterval(memoryTimer);
+  if(browser)await browser.close();
+  if(browserHost)await browserHost.close();
+  if(listen){server.closeAllConnections();await new Promise((ok,fail)=>server.close(e=>e?fail(e):ok()));}
+}

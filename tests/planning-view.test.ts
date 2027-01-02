@@ -26,6 +26,12 @@ describe("Planning production inputs", () => {
     expect(restrictWindow(view.input, 1).players[1].points).toEqual([0]);
     expect(planningView(data, projections, { ...team, bank10: 5 }).revision).not.toBe(view.revision);
   });
+  it("A19 invalidates superseded payloads even when source timestamps tie", () => {
+    const first = planningView({ ...data, revision: "observed-1" }, { ...projections, revision: "forecast-1" }, null);
+    const sameInstant = planningView({ ...data, revision: "observed-2" }, { ...projections, revision: "forecast-2" }, null);
+    expect(first.revision).not.toBe(sameInstant.revision);
+    expect(sameInstant.forecastRevision).toBe("forecast-2");
+  });
   it("A21 accepts one decimal in editable money and refuses invalid drafts", () => {
     expect(["0.1", "75.4", "999.9", "106"].map(parseBudget10)).toEqual([1, 754, 9999, 1060]);
     expect(["", "0", "1.01", "1e2", "-5", "1000"].every(s => Number.isNaN(parseBudget10(s)))).toBe(true);

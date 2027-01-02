@@ -6,7 +6,7 @@
 .section h4{font-size:.875rem;margin:0}
 .section p,.status{line-height:1.55;overflow-wrap:anywhere}
 .studio :is(button,input:not([type=checkbox]),select,summary){min-height:44px;max-width:100%;scroll-margin-bottom:90px}
-.studio button:not(:global(.primary)){border:1px solid var(--line);background:var(--inset);color:var(--text);border-radius:6px;padding:8px 12px;font-weight:600}
+.studio :where(button:not(:global(.primary))){border:1px solid var(--line);background:var(--inset);color:var(--text);border-radius:6px;padding:8px 12px;font-weight:600}
 .studio button:not(:disabled):hover,.studio button[aria-pressed=true]{border-color:var(--accent)}
 .studio button[aria-pressed=true]{color:var(--accent)}
 .studio input:not([type=checkbox]){min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--inset);font-size:16px}
