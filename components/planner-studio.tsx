@@ -6,6 +6,7 @@ import { namedLineupIssue, planningView, type PlannerData, type PlannerTeam } fr
 import type { DatasetView, ProjectionView } from "../lib/types";
 import PlannerLineup from "./planner-lineup";
 import TeamTransfers from "./team-transfers";
+import SquadOptimiser from "./optimizer";
 import styles from "./planner-studio.module.css";
 
 export type TrackPlan = (ctx: {
@@ -62,5 +63,6 @@ export default function PlannerStudio(props: PlannerStudioProps) {
   return <div className={styles.studio} hidden={!active} data-planner-studio>
     <div hidden={section !== "lineup"}><LineupSection {...props} view={view}/></div>
     <div hidden={section !== "transfers"}><TeamTransfers {...props} view={view} panelActive={active && section === "transfers"}/></div>
+    <div hidden={section !== "optimiser"}><SquadOptimiser {...props} view={view} panelActive={active && section === "optimiser"}/></div>
   </div>;
 }
