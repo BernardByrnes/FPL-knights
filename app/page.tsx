@@ -8,6 +8,7 @@ import { unstable_cache } from "next/cache";
 import { connection } from "next/server";
 import { buildSquad, SQUAD_BUDGET } from "@/lib/squad";
 import Dashboard from "@/components/dashboard";
+import {readAccuracySummary} from "@/lib/accuracy-reader.mjs";
 
 const loadSquad = unstable_cache(buildSquad, ["gw-squad-v1", String(SQUAD_BUDGET)], { revalidate: 43200 });
 export default async function Page(){
@@ -23,5 +24,6 @@ export default async function Page(){
      return null;
     })
   : null;
- return <Dashboard data={view} projections={projectionView} squad={squad}/>;
+ const accuracy=data?await readAccuracySummary(data.season):null;
+ return <Dashboard data={view} projections={projectionView} squad={squad} accuracy={accuracy}/>;
 }
