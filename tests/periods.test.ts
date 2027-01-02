@@ -28,6 +28,12 @@ describe("checked calendar period statistics",()=>{
     for(const key of ["appearances","pointsPerStart","conversionPct","defconPct","homePpg","sixtyPct"] as const)expect(s[key]).toBeNull();
     expect(periodStats({...alice,weeks:alice.weeks.filter(w=>w.gw!==16)},rounds,3).xgi90).toBeNull();
   });
+  it("counts the points of a verified start even if recorded minutes were zero, and excludes substitute points",()=>{
+    const p=player(3,[week(1,0,-2,{starts:1}),week(2,30,5,{starts:0})]);
+    expect(periodStats(p,[1,2],3)).toMatchObject({starts:1,appearances:1,startPoints:-2,pointsPerStart:-2,points:3});
+    const ambiguous=player(3,[week(1,0,-2,{starts:1,matchCount:2}),week(2,30,5,{starts:0})]);
+    expect(periodStats(ambiguous,[1,2],3)).toMatchObject({starts:1,startPoints:null,pointsPerStart:null,points:3});
+  });
   it("uses 60 inclusively, historical role, true sample sizes and null instead of division by zero",()=>{
     const p=player(2,[week(1,59,2,{defensive:10,positionAtMatch:"Midfielder"}),week(2,60,3,{defensive:10,positionAtMatch:"Defender"})]);
     expect(periodStats(p,[1,2],8)).toMatchObject({roundCount:2,sixtyPct:50,defconPct:50,conversionPct:null});

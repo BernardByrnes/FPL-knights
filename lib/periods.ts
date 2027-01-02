@@ -36,8 +36,9 @@ export function periodStats(player: PeriodPlayer, completedGameweeks: readonly n
   const played = knownWeeks.filter(w => finiteValue(w.minutes) && w.minutes > 0);
   const singles = minutes !== null && played.every(w => w.matchCount === 1);
   const appearances = singles ? played.length : null;
-  const startsKnown = singles && starts !== null && played.every(w => w.starts === 1 || w.starts === 0);
-  const started = played.filter(w => w.starts === 1);
+  // Starts are verified observations, not inferred from positive recorded minutes.
+  const startsKnown = singles && starts !== null && knownWeeks.every(w => w.starts === 0 || (w.starts === 1 && w.matchCount === 1));
+  const started = knownWeeks.filter(w => w.starts === 1);
   const startPoints = startsKnown && started.every(w => finiteValue(w.points)) ? started.reduce((a, w) => a + w.points!, 0) : null;
   const sixties = singles ? played.filter(w => w.minutes! >= 60).length : null;
   const defconKnown = singles && played.every(w => finiteValue(w.defensive) && defensiveTarget(w.positionAtMatch ?? player.position) !== null);
