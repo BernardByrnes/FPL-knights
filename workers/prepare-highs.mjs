@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { buildNativePlannerModules } from "./build-native-planner.mjs";
 const require = createRequire(import.meta.url);
 const build = dirname(require.resolve("highs/runtime"));
 const pkg = resolve(build, "..");
@@ -17,4 +18,12 @@ for (const [source,name] of [[resolve(build,"highs.mjs"),"highs.mjs"],[resolve(b
   const out=resolve(dst,name); await writeFile(out,bytes);
   if (!(await readFile(out)).equals(bytes)) throw Error("Staged asset failed verification: "+name);
   console.log("Verified local HiGHS",version,name,bytes.length,createHash("sha256").update(bytes).digest("hex"));
+}
+
+for (const [name,bytes] of await buildNativePlannerModules()) {
+  const out=resolve(dst,name);
+  await mkdir(dirname(out),{recursive:true});
+  await writeFile(out,bytes);
+  if (!(await readFile(out)).equals(bytes)) throw Error("Staged native planner asset failed verification: " + name);
+  console.log("Verified native planner",name,bytes.length,createHash("sha256").update(bytes).digest("hex"));
 }

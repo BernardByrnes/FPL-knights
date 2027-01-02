@@ -9,7 +9,12 @@ export interface JobHandle<T> {generation:number;fingerprint:string;result:Promi
 export class PlanningJobs {
   private seq=0;
   private active: {worker:Worker;timer:ReturnType<typeof setTimeout>;reject:(e:Error)=>void}|null=null;
-  constructor(private readonly factory=()=>new Worker(new URL("../workers/planner.worker.ts",import.meta.url),{type:"module",name:"FPL Knights planner"})){}
+  constructor(private readonly factory=()=>{
+    // Runtime URL: do not give Next/Turbopack a static import.meta.url worker entry;
+    // its wrapper overrides the native worker type and emits a classic bootstrap.
+    const entry = new URL("/vendor/highs-1.16.0/planner/workers/planner.worker.mjs", location.origin);
+    return new Worker(entry,{type:"module",name:"FPL Knights planner"});
+  }){}
   cancel(){
     this.seq++;
     const a=this.active;this.active=null;

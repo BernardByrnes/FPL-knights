@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import os from "node:os";
 import { createHash } from "node:crypto";
+import { buildNativePlannerModules } from "./build-native-planner.mjs";
 const root=resolve(dirname(fileURLToPath(import.meta.url)),"..");
 const require=createRequire(import.meta.url),pkg=dirname(require.resolve("highs/runtime"));
 const dataset=JSON.parse(await readFile(resolve(root,"public/data/season.json"),"utf8"));
@@ -29,7 +30,8 @@ for(const [r,quota] of quotas.entries()){
 }
 const input={season:dataset.season,gw,owned,players,ft:1,bank10:5,financeGW:20,maxMoves:2};
 const opt={budget10:1060,formation:"auto",lock:[],exclude:[],avoid:[],noDoubts:false,minMinutes:0};
-const modules=new Set(["/lib/planning","/lib/planning-lineup","/lib/planning-jobs","/lib/optimizer-validation","/lib/optimizer-engine","/workers/planner.worker","/workers/protocol"]);
+const modules=new Set(["/lib/planning","/lib/planning-lineup","/lib/planning-jobs","/lib/optimizer-validation"]);
+const nativeModules=await buildNativePlannerModules();
 const cache=new Map(),requests=new Map();
 let listen=false,browser,browserHost,memoryTimer,stallWasm=false,wasmServed=0;
 const memory=[];
@@ -63,6 +65,11 @@ const server=createServer(async(req,res)=>{
     if(req.method!=="GET")throw Error();
     requests.set(route,(requests.get(route)??0)+1);
     if(route==="/"){res.setHeader("Content-Type","text/html");res.end("<!doctype html><title>A22 isolated synthetic workload</title>");return;}
+    if(route.startsWith("/vendor/highs-1.16.0/planner/")){
+      const source=nativeModules.get(route.slice("/vendor/highs-1.16.0/".length));
+      if(!source)throw Error("Unknown native planner module");
+      res.setHeader("Content-Type","text/javascript");res.end(source);return;
+    }
     if(route==="/vendor/highs-1.16.0/highs.mjs"||route==="/vendor/highs-1.16.0/highs.wasm"){
       const file=route.endsWith("wasm")?"highs.wasm":"highs.mjs";
       res.setHeader("Cache-Control","no-store");
