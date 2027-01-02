@@ -216,6 +216,13 @@ async function main() {
       "Required combined browser and fixture restoration assertions didn't pass");
       const candidates = await entries(journeys);
       assert.match(await readFile(join(evidence, "16-production-journeys.log"), "utf8"), /Browser QA passed/, "Original browser journey was not dispatched");
+      const dataProof=await getJson(join(journeys,"data-fallback/result.json"));
+      assert.deepEqual(dataProof.witness.map(x=>x.case),["newer-invalid-remote-v1-bundle","remote-outage-valid-v2-bundle","both-invalid-no-invented-advice"]);
+      assert.deepEqual(dataProof.errors,[]);assert.equal(dataProof.cleaned,true);
+      const periods=await getJson(join(journeys,"player-journeys/summary.json"));
+      assert.deepEqual(periods.variants,["normal","one","ownership","minutes","status"]);assert.equal(periods.assertions,154);
+      for(const suffix of ["incomplete","last","finished"])assert.ok(final.some(r=>r.assertions?.some(x=>x.id==="A09.integrated.edge."+suffix&&x.status==="pass")),"No real A09 edge case "+suffix);
+      const editor=await getJson(join(journeys,"team-editor/a15-production.json"));assert.ok(editor.checks.length>=5&&editor.calls.length>=5,"No real A15 editor and lookup race evidence");
       const accuracy = await getJson(join(journeys, "accuracy-actual.json"));
       assert.equal(accuracy.rows[0], "empty private history reads as waiting");
       assert.deepEqual(accuracy.rows.slice(1).map(r => r.width), [320, 390, 768, 1024, 1440], "Accuracy evidence missing a real viewport");

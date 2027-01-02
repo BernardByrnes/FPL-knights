@@ -50,6 +50,7 @@ try{
    await run('tests/local-team-ui.browser.mjs',{FK_CHROME_PATH:env.FK_QA_BROWSER||''});
    const {checkPlayerJourneys}=await import('./player-journeys.mjs');await checkPlayerJourneys({url,evidence,serverRoot:scratch,channel:env.FK_QA_CHANNEL});
    await run('scripts/qa-journeys-extra.mjs');
+   await run('scripts/team-journeys.mjs',{FK_QA_DIR:join(evidence,'team-editor'),FK_HISTORY_DIR:'',FK_QA_HISTORY_ROOT:''});
    await run('scripts/planner-journeys.mjs',{FK_PLANNER_TRACKING:'1',FK_QA_DIR:join(evidence,'planner'),FK_HISTORY_DIR:'',FK_QA_HISTORY_ROOT:''});
   }
  }
