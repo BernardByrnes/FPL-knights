@@ -15,6 +15,15 @@ const signed=(n:number|null,unit:string)=>n!==null&&n>=.05?"+"+display(n,unit):d
 const percent=(n:number|null)=>display(n===null?null:n*100,"%",1);
 const asDate=(n:number)=>formatEAT(new Date(n).toISOString());
 const code=(row:{model:string;selector:string})=>row.model+" / "+row.selector;
+function formatWindows(gws:readonly number[]){
+  const groups:number[][]=[];
+  for(const gw of gws){
+    const group=groups.at(-1);
+    if(group&&group.at(-1)===gw-1)group.push(gw);
+    else groups.push([gw]);
+  }
+  return groups.map(group=>group.length===1?`GW${group[0]}`:`GW${group[0]}–GW${group.at(-1)}`).join(", ");
+}
 const subscribe=(notify:()=>void)=>{
   const timer=setInterval(notify,60_000);
   return ()=>clearInterval(timer);
@@ -33,10 +42,12 @@ export default function AccuracyPanel({summary,now}:{summary:AccuracySummary|nul
   const chance=cohort?.cleanSheets.find(row=>row.lead===lead);
   const anyScored=summary?.cohorts.some(row=>row.metrics.some(cell=>cell.scored>0)||row.cleanSheets.some(cell=>cell.scored>0));
   const rounds=summary?.rounds??[];
+  const captures=rounds.filter(r=>r.status!=="missed").slice().reverse();
+  const missed=rounds.filter(r=>r.status==="missed");
   const states=[
     {label:"Scored gameweeks",total:rounds.filter(round=>round.status==="checked"&&[round.home,round.captain,round.defenders].some(v=>v.status==="scored")).length},
     {label:"Pending captures",total:rounds.filter(round=>round.status==="pending").length},
-    {label:"Missed captures",total:rounds.filter(round=>round.status==="missed").length},
+    {label:"Missed captures",total:missed.length},
   ];
   return <section className={`panel ${styles.panel}`} aria-labelledby={title}>
     <header className={styles.header}>
@@ -72,6 +83,7 @@ export default function AccuracyPanel({summary,now}:{summary:AccuracySummary|nul
           </label>
         </div>
         {cohort&&<p className={styles.small}>Model and selector: <span>{code(cohort)}</span></p>}
+        {metrics.length>0&&<p className={styles.scrollHint}>Scroll the table to see all columns.</p>}
         {metrics.length>0?<div className={styles.scroll} tabIndex={0} aria-label="Forecast point and minute error table" role="region">
           <table className={styles.table}>
             <caption>Point and minute error · Lead {lead} · {position==="All"?"All positions":position}</caption>
@@ -99,20 +111,23 @@ export default function AccuracyPanel({summary,now}:{summary:AccuracySummary|nul
       {rounds.length>0&&<section className={styles.section}>
         <h3>Pre-deadline picks vs checked scores</h3>
         <p>The home XI includes its captain twice. The recommended captain is doubled; defenders use the mean of the five frozen picks. No hindsight substitutions or official manager scoring.</p>
-        <ol className={styles.entries}>{rounds.map(r=><li className={styles.entry} key={r.gw}>
+        {captures.length>0&&<ol className={styles.entries}>{captures.map(r=><li className={styles.entry} key={r.gw}>
           <h4>GW{r.gw}</h4>
-          {r.status==="missed"?<p>No pre-deadline capture</p>:<>
-            <p>{r.status==="pending"?"Pending checked results":"Checked results"} · Cutoff <time dateTime={new Date(r.cutoff).toISOString()}>{asDate(r.cutoff)}</time></p>
-            <p className={styles.small}>{code(r)}</p>
-            <dl className={styles.pickGrid}>{([
-              ["Home XI",r.home],["Recommended captain",r.captain],["Top five defenders",r.defenders],
-            ] as const).map(([label,pick])=><div key={label}>
-              <dt>{label}</dt>
-              <dd>{display(pick.forecast,"pts")} forecast / {display(pick.actual,"pts")} actual</dd>
-              <dd className={styles.small}>{pick.status==="scored"?"1 / 1 scored":pick.status==="pending"?"0 / 1 · Pending":pick.status==="missing-actual"?"0 / 1 · Actual unavailable":"0 / 1 · Forecast unavailable"}</dd>
-            </div>)}</dl>
-          </>}
-        </li>)}</ol>
+          <p>{r.status==="pending"?"Pending checked results":"Checked results"} · Cutoff <time dateTime={new Date(r.cutoff).toISOString()}>{asDate(r.cutoff)}</time></p>
+          <p className={styles.small}>{code(r)}</p>
+          <dl className={styles.pickGrid}>{([
+            ["Home XI",r.home],["Recommended captain",r.captain],["Top five defenders",r.defenders],
+          ] as const).map(([label,pick])=><div key={label}>
+            <dt>{label}</dt>
+            <dd>{display(pick.forecast,"pts")} forecast / {display(pick.actual,"pts")} actual</dd>
+            <dd className={styles.small}>{pick.status==="scored"?"1 / 1 scored":pick.status==="pending"?"0 / 1 · Pending":pick.status==="missing-actual"?"0 / 1 · Actual unavailable":"0 / 1 · Forecast unavailable"}</dd>
+          </div>)}</dl>
+        </li>)}</ol>}
+        {missed.length>0&&<div className={styles.entry}>
+          <h4>Missed gameweeks</h4>
+          <p>No pre-deadline capture</p>
+          <p>{formatWindows(missed.map(r=>r.gw))}</p>
+        </div>}
       </section>}
     </>}
   </section>;

@@ -43,6 +43,10 @@ describe("A23 frozen point and probability errors",()=>{
     const changed=structuredClone(s);changed.cohorts[0].metrics[0].eligible++;
     expect(validSummary(changed,data.season)).toBe(false);
     expect(validSummary({...s,ids:[1]},data.season)).toBe(false);
+    const impossible=structuredClone(s);impossible.rounds[0].cutoff=8.64e15+1;
+    expect(validSummary(impossible,data.season)).toBe(false);
+    impossible.rounds[0].cutoff=s.asOf+1;
+    expect(validSummary(impossible,data.season)).toBe(false);
     expect(validSummary(s,"2027-2028")).toBe(false);
     expect(()=>scoreCaptures([rec,rec],data)).toThrow();
     expect(()=>scoreCaptures([{...rec,committedAt:rec.capture.deadline}],data)).toThrow();

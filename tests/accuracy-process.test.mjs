@@ -11,9 +11,11 @@ test("A24.cli: capture, close, checked score, correct, failed publication, deter
   const late=await invoke(dir,{...params,score:false,sourceAt:params.now-1000,revision:"e".repeat(40),points:20});
   success(late,false);expect(status(late)).toBe("closed-or-stale");
   expect(await winner(dir)).toEqual(first);
+  const earlier=base.deadline-3_600_000;
+  params.olderGameweeks=[{gw:20,deadline:new Date(earlier).toISOString()}];
   const initial=await score(params);expect(status(initial)).toBe("scored");
   const path=join(dir,"summary.json"),before=await readFile(path,"utf8"),summary=JSON.parse(before);
-  expect(validSummary(summary,"2026-2027",params.now)).toBe(true);expect(summary.rounds.find(r=>r.gw===20)?.status).toBe("checked");
+  expect(validSummary(summary,"2026-2027",params.now)).toBe(true);expect(summary.rounds.find(r=>r.gw===20)).toMatchObject({status:"checked",cutoff:earlier});
   expect(summary.cohorts[0].metrics.some(r=>r.scored>0)).toBe(true);
   expect(summary.cohorts[0].cleanSheets[0]).toMatchObject({eligible:2,scored:2,brier:.15625});
   expect(before).not.toMatch(/"roster"|"players"|"xi"|"teamId"|"sourceUrl"|"captains"|"ids"/);

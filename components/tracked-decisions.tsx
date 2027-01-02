@@ -20,7 +20,10 @@ type Props={
   onDelete:(row:TrackedIdea)=>Promise<void|boolean>;
 };
 const identity=(row:TrackedIdea)=>row.targetGW+":"+row.ideaId;
-const stamp=(value:number)=>formatEAT(new Date(value).toISOString());
+const stamp=(value:number)=>{
+  const date=new Date(value);
+  return Number.isFinite(date.getTime())?formatEAT(date.toISOString()):"Unavailable";
+};
 const signed=(points:number)=>(points>0?"+":"")+points+" pts";
 
 export default function TrackedDecisions({ideas,data,ready=true,error,onDelete}:Props) {
