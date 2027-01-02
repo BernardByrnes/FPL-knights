@@ -11,6 +11,8 @@ import OverviewRankings from "./overview-rankings";
 import WatchButton from "./watch-button";
 import Watchlist from "./watchlist";
 import MyTeamEditor from "./my-team-editor";
+import PlannerStudio from "./planner-studio";
+import type {PlannerTeam} from "@/lib/planning-view";
 import {usePersonal} from "@/lib/use-personal";
 import HiddenGems from "./hidden-gems";
 import type {GemCategory} from "@/lib/gems";
@@ -43,6 +45,12 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  const router=useRouter();
  useEffect(()=>{const timer=setInterval(()=>router.refresh(),300_000);return ()=>clearInterval(timer)},[router]);
  const [showFinder,setShowFinder]=useState(false);
+ const [teamSub,setTeamSub]=useState<"squad"|"lineup"|"transfers"|"tracked">("squad");
+ const [planSection,setPlanSection]=useState<"lineup"|"transfers"|"optimiser">("lineup");
+ const [projSub,setProjSub]=useState<"forecasts"|"optimiser"|"accuracy">("forecasts");
+ const [returnPlan,setReturnPlan]=useState<"transfers"|"optimiser"|null>(null);
+ const [editRequest,setEditRequest]=useState(0);
+ const [preview,setPreview]=useState<{season:string;gw:number|null;datasetAt:string;forecastAt:string|null;team:PlannerTeam}|null>(null);
  const [playersSub,setPlayersSub]=useState<"explorer"|"gems"|"watch">("explorer"); const [gemCategory,setGemCategory]=useState<GemCategory>("differentials");
  const [tab,setTab]=useState<Tab>("overview");      const [detailPlayer,setDetail]=useState<Player|null>(null); const [selected,setSelected]=useState<number[]>([]); const [query,setQuery]=useState(""); const [explorerPage,setExplorerPage]=useState(1); const [pageSize,setPageSize]=useState(25); const [position,setPosition]=useState("All positions"); const [team,setTeam]=useState("All clubs"); const [sort,setSort]=useState<Metric>("points"); const [limits,setLimits]=useState({price:"",points:"",minutes:"",form:"",xg:"",xa:"",defensive:""}); const [compareSearch,setCompareSearch]=useState(""); const [compareMode,setCompareMode]=useState<CompareMode>("season"); const [modeSelections,setModeSelections]=useState<ModeSelections>({});
  function enableSeasonForecast(){setCompareMode("season");setModeSelections(prior=>({...prior,season:[...new Set([...(prior.season??seasonDefaults),"projectedPoints"])]}));}
@@ -62,6 +70,14 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  const profile=(id:number)=>{const p=players.find(p=>p.id===id);if(p)setDetail(p)};
  const watch=(p:Player)=><WatchButton player={p} watched={personal.watchedIds.has(p.id)} onToggle={personal.toggle} disabled={!personal.ready}/>;
  const fixtureText=(team:string,gw:number)=>fixtureLabel(data,team,gw);
+ const switchTeam=(part:typeof teamSub)=>{setTeamSub(part);if(part==="lineup"||part==="transfers")setPlanSection(part);if(part!=="lineup")setPreview(null);};
+ const switchProj=(part:typeof projSub)=>{setProjSub(part);if(part==="optimiser")setPlanSection("optimiser");};
+ const editSquad=()=>{setPreview(null);setTeamSub("squad");setEditRequest(n=>n+1);switchTab("team");};
+ const finder=()=>{if(advice.current()!=="ready")return;switchTab("projections");switchProj("forecasts");setShowFinder(true)};
+ const validPreview=preview&&preview.season===data.season&&preview.gw===data.nextGameweek&&preview.datasetAt===data.updatedAt&&preview.forecastAt===(projections?.updatedAt??null);
+ const shownTeam=planSection==="lineup"&&validPreview?preview.team:personal.team;
+ const showPlan=(tab==="team"&&(teamSub==="lineup"||teamSub==="transfers"))||(tab==="projections"&&projSub==="optimiser");
+ const jumpCompare=(outId:number,inId:number)=>{setReturnPlan(planSection==="optimiser"?"optimiser":"transfers");setSelected([outId,inId]);enableSeasonForecast();switchTab("compare")};
  const canCompare=(p:Player)=>selected.length<4&&!selected.includes(p.id);
  function addComparison(p:Player){if(!canCompare(p))return;setSelected([...selected,p.id]);enableSeasonForecast();switchTab("compare")}
  const [startYear,endYear]=data.season.split("-");
@@ -88,11 +104,15 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  {data.nextGameweek===null?<p role="status">Season complete. Historical results remain available.</p>:!ready&&<p role="status" className="data-warning">{advice.state!=="ready"&&adviceLabel[advice.state]}</p>}
  {tab==="overview"&&<>
  <GameweekDesk onToggleWatch={personal.toggle} watchedIds={personal.watchedIds} fixtureText={fixtureText} completedGameweeks={data.completedGameweeks} onCompare={addComparison} canCompare={canCompare} fixtures={data.fixtures??[]} squad={ready?squad:null} projection={ready?projections:null} players={players} nextGameweek={data.nextGameweek}
-  onPlayer={setDetail} onPlan={()=>{if(advice.current()!=="ready")return;switchTab("projections");setShowFinder(true)}} onForecast={()=>switchTab("projections")}/>
+  onPlayer={setDetail} onPlan={finder} onForecast={()=>{switchProj("forecasts");switchTab("projections")}}/>
  <OverviewRankings players={players} forecastGameweeks={ready?(projections?.gameweeks ?? []):[]}
   teamChances={ready?data.teamChances?.filter(c=>c.gw===data.nextGameweek):[]} gameweek={data.nextGameweek} onSelect={setDetail}/>
  <div className="overview-grid"><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
- <MyTeamEditor key={data.season} data={data} store={personal.store} saved={personal.team} onSaved={()=>{void personal.refresh()}} active={tab==="team"&&personal.ready}/>
+ {tab==="team"&&<div className="decision-segments" role="group" aria-label="My Team tools"><button aria-pressed={teamSub==="squad"} onClick={()=>switchTeam("squad")}>Squad</button><button aria-pressed={teamSub==="lineup"} onClick={()=>switchTeam("lineup")}>Lineup</button></div>}
+ <MyTeamEditor key={data.season} data={data} store={personal.store} saved={personal.team} onSaved={()=>{setPreview(null);void personal.refresh()}} editRequest={editRequest} active={tab==="team"&&teamSub==="squad"&&personal.ready} onPreviewLineup={ids=>{setPreview({season:data.season,gw:data.nextGameweek,datasetAt:data.updatedAt,forecastAt:projections?.updatedAt??null,team:{ids:[...ids],sell10:{},bank10:null,ft:null,financeGW:null,revision:"preview:"+ids.join(","),preview:true}});switchTeam("lineup")}}/>
+ {showPlan&&planSection==="lineup"&&preview&&!validPreview&&<p className="data-warning" role="status">The dataset changed. This unsaved lineup preview expired. Open Squad and preview again.</p>}
+ <PlannerStudio section={planSection} active={showPlan} data={data} projections={projections} team={shownTeam} adviceReady={ready&&!(planSection==="lineup"&&preview&&!validPreview)} current={()=>advice.current()==="ready"} onEdit={editSquad} onProfile={profile} onCompare={jumpCompare} onFinder={finder}/>
+ {tab==="compare"&&returnPlan&&<button className="outline-button" onClick={()=>{const back=returnPlan;setReturnPlan(null);if(back==="optimiser"){switchProj("optimiser");switchTab("projections")}else{switchTeam("transfers");switchTab("team")}}}>Back to {returnPlan==="optimiser"?"optimiser":"transfer plan"}</button>}
  {tab==="team"&&!personal.ready&&<p role="status">Loading your squad…</p>}
  {tab==="fixtures"&&<FixturePlanner data={data}/>}
  {tab==="projections"&&<ProjectionsPanel renderWatch={watch} onToggleWatch={personal.toggle} watchedIds={personal.watchedIds} fixtureText={fixtureText} completedGameweeks={data.completedGameweeks} onPlayer={setDetail} data={projections} players={players} selected={selected}
