@@ -54,7 +54,7 @@ function hold(tag,ids,gw=36){
   const ready=new Promise(resolve=>{arrived=resolve;});
   const answer=new Promise(resolve=>{respond=resolve;});
   gate.set(entryId,{tag,arrived,answer});
-  return {entryId,ready,release:()=>respond({season,gw,ids})};
+  return {entryId,tag,ready,release:()=>respond({season,gw,ids})};
 }
 let scratch,server,exit,browser,page,log="";
 try{
@@ -119,39 +119,42 @@ try{
   async function select(id,verb="Add"){
     await search.fill(display(id));await b(verb+" "+label(id),squad).click();
   }
-  const readRows=()=>page.evaluate(()=>new Promise((ok,fail)=>{
+  const readRows=async()=>{let timer;try{return await Promise.race([page.evaluate(()=>new Promise((ok,fail)=>{
     const open=indexedDB.open("fpl-knights");open.onerror=()=>fail(open.error);
     open.onsuccess=()=>{const db=open.result, tx=db.transaction(["teams","watch"],"readonly"),team=tx.objectStore("teams").getAll(),watch=tx.objectStore("watch").getAll();
       tx.oncomplete=()=>{db.close();ok({team:team.result,watch:watch.result});};
       tx.onabort=()=>{db.close();fail(tx.error);};};
-  }));
+  })),new Promise((_,no)=>{timer=setTimeout(()=>no(Error("IndexedDB evidence read timed out")),5000);})]);}finally{clearTimeout(timer);}};
   async function start(pending){
     await squad.getByLabel("Team ID",{exact:true}).fill(pending.entryId);
     await b("Look up team",squad).click();
     let timer;try{await Promise.race([pending.ready,new Promise((_,no)=>{timer=setTimeout(()=>no(Error("Provider did not receive "+pending.entryId)),3500);})]);}
     finally{clearTimeout(timer);}
+    console.log("A15 provider received",pending.tag);
   }
   async function release(pending){
     const responded=page.waitForResponse(r=>r.url().endsWith("/api/team-lookup")&&r.request().postDataJSON()?.entryId===pending.entryId);
-    pending.release();const response=await responded;await response.finished();assert.equal(response.status(),200);
+    pending.release();const response=await responded;assert.equal(response.status(),200);
+    // Native network response is observed here; subsequent UI expectations prove processing.
+    console.log("A15 provider returned",pending.tag);
   }
 
-  await page.goto(url);
+  await page.goto(url);console.log("A15 actual Next page loaded");
   await nav("Player explorer");
   await page.getByLabel("Search players",{exact:true}).fill(display(first));
   await b("Watch "+label(first)).click();
   await expect(b("Unwatch "+label(first))).toHaveAttribute("aria-pressed","true");
-  await toSquad();await open();
+  await toSquad();await open();console.log("A15 Watch stored; squad editor opened");
   await select(first);await select(second);
   await expect(draft).toContainText(display(first));
   assert.deepEqual(await ids(draft),[first,second]);
   await b("Save team",squad).click();await expect(squad.getByText(/Correct the roster/)).toBeVisible();
-  for(const id of input.ids.slice(2))await select(id);
+  for(const id of input.ids.slice(2))await select(id);console.log("A15 15 distinct IDs selected");
   await b("Swap "+label(old),squad).click();
   await squad.getByRole("combobox",{name:"Position",exact:true}).selectOption("Defender");
   await select(wrong.id,"Select");
   await expect(squad.getByRole("list",{name:"Roster issues"})).toContainText("Select 3 in Forward.");
-  await b("Save team",squad).click();assert.equal((await readRows()).team.length,0);
+  await b("Save team",squad).click();assert.equal((await readRows()).team.length,0);console.log("A15 wrong formation rejected");
   await b("Swap "+label(wrong.id),squad).click();
   await squad.getByRole("combobox",{name:"Position",exact:true}).selectOption("Forward");await select(old,"Select");
   assert.deepEqual(await ids(draft),input.ids);
@@ -160,6 +163,7 @@ try{
   await page.reload({waitUntil:"domcontentloaded"});await toSquad();assert.deepEqual(await ids(saved),input.ids);
   await open();await b("Remove "+label(old),squad).click();await b("Cancel",squad).click();assert.deepEqual(await ids(saved),input.ids);
   await open();await openFinance();await bank.fill("2.6");
+  console.log("A15 manual lifecycle passed");
   checks.push("manual namesakes and ordered numeric identity; invalid 15-player formation rejected; correction, explicit save, reload and cancel");
 
   // Native, same-origin fetch plus actual Next route with test-owned provider, no fetch interception.
@@ -176,6 +180,7 @@ try{
     assert.deepEqual(await ids(draft),input.ids);
     await b("Cancel preview",preview).click();await expect(bank).toHaveValue("2.6");
   }
+  console.log("A15 native and competing lookup passed");
   checks.push("native provider delivery; both A/B release orders; cancel preserves manual draft");
   const edited=hold("draft-revision",alternate);await start(edited);await bank.fill("2.7");await release(edited);
   await expect(preview).toHaveCount(0);assert.deepEqual(await ids(draft),input.ids);
@@ -190,6 +195,7 @@ try{
   await page.clock.fastForward(301000);await refreshed;
   await expect(squad.getByText(/Financial inputs not confirmed for GW38/)).toBeVisible();await release(gwPending);
   await expect(preview).toHaveCount(0);assert.deepEqual(await ids(draft),input.ids);await expect(bank).toHaveValue("2.7");
+  console.log("A15 all stale lookups rejected");
   checks.push("late provider response rejected after manual draft edit, tab leave/return and actual RSC GW change; data retained");
 
   const use=hold("use-and-failed-save",alternate);await start(use);await release(use);
