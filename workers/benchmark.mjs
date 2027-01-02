@@ -48,7 +48,9 @@ const server=createServer(async(req,res)=>{
 });
 try{
   await new Promise((ok,fail)=>{server.once("error",fail);server.listen(0,"127.0.0.1",ok)});listen=true;
-  try{browser=await chromium.launch({headless:true})}catch{browser=await chromium.launch({headless:true,channel:"chrome"})}
+  const executablePath=process.env.FK_BROWSER_PATH;
+  if(executablePath)browser=await chromium.launch({headless:true,executablePath});
+  else try{browser=await chromium.launch({headless:true})}catch{browser=await chromium.launch({headless:true,channel:"chrome"})}
   const page=await browser.newPage();
   await page.goto("http://127.0.0.1:"+server.address().port);
   const results=await page.evaluate(async({input,opt})=>{

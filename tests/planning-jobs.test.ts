@@ -1,12 +1,12 @@
 import {afterEach,describe,it,expect,vi} from "vitest";
 import {PlanningJobs} from "../lib/planning-jobs";
 import {planTransfers} from "../lib/planning";
-import type {Request,Reply} from "../workers/protocol";
+import type {Request,Reply,Value} from "../workers/protocol";
 import {small} from "./planning-fixture";
 class TestWorker {
   msg!:Request;stopped=0;onmessage:((e:MessageEvent<Reply>)=>void)|null=null;onerror:(()=>void)|null=null;
   postMessage(v:Request){this.msg=v;} terminate(){this.stopped++;}
-  reply(result:unknown){this.onmessage?.({data:{...this.msg,ok:true,value:result}} as MessageEvent<Reply>);}
+  reply(result:Value){this.onmessage?.(new MessageEvent<Reply>("message",{data:{...this.msg,ok:true,value:result}}));}
 }
 afterEach(()=>vi.useRealTimers());
 describe("A19/A21 generation, hard bounds, crashes and validation",()=>{
@@ -15,7 +15,7 @@ describe("A19/A21 generation, hard bounds, crashes and validation",()=>{
     const job={kind:"transfer" as const,input:small(),revision:"first"},first=jobs.submit(job).result.catch(e=>e.message);
     const old=workers[0].onmessage!,second=jobs.submit({...job,revision:"next"});
     expect(await first).toMatch(/cancelled/);expect(workers[0].stopped).toBe(1);
-    old({data:{...workers[0].msg,ok:true,value:planTransfers(job.input)}} as MessageEvent<Reply>);
+    old(new MessageEvent<Reply>("message",{data:{...workers[0].msg,ok:true,value:planTransfers(job.input)}}));
     workers[1].reply(planTransfers(job.input));expect((await second.result).kind).toBe("move");expect(workers[1].stopped).toBe(1);
   });
   it("cancels synchronously and rejects a bad result, stale revision, crash or timeout",async()=>{
