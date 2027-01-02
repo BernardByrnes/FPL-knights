@@ -12,9 +12,7 @@ try {
     console.log(JSON.stringify({status:"disabled"}));
   } else {
     const {runHistory}=await import("./history.mjs");
-    const capture=await runHistory("capture");
-    console.log(JSON.stringify({mode:"capture",...capture}));
-    if(capture.status!=="disabled") console.log(JSON.stringify({mode:"score",...await runHistory("score")}));
+    console.log(JSON.stringify({mode:"capture",...await runHistory("capture")}));
   }
 } catch {
   console.error(JSON.stringify({status:"failed"}));

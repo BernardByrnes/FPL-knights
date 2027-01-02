@@ -4,7 +4,7 @@ import { fork } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import yaml from "js-yaml";
-import { base, scratch } from "./history-support.mjs";
+import { base, scratch, winner } from "./history-support.mjs";
 
 const shell=fileURLToPath(new URL("../scripts/history-job.mjs",import.meta.url));
 const preload=new URL("./history-fixture.mjs",import.meta.url).href;
@@ -62,9 +62,11 @@ test("A05.dry-allowed: trusted manual rehearsal writes to scratch only and logs 
   const r=await launch(dir,{GITHUB_EVENT_NAME:"workflow_dispatch"});
   expect(r.code).toBe(0);
   expect(r.err).toBe("");
-  expect(r.calls).toEqual(["season","metadata","pinned-csv","season"]);
-  expect(r.out.trim().split("\n").map(JSON.parse)).toMatchObject([{mode:"capture",status:"captured",gw:20},{mode:"score",status:"scored",origins:1}]);
+  expect(r.calls).toEqual(["season","metadata","pinned-csv"]);
+  expect(JSON.parse(r.out)).toMatchObject({mode:"capture",status:"captured",gw:20});
   expect(r.out).not.toMatch(/https?:\/\/|roster|captains|sourceRevision|\.json|fpl-knights-forbidden/);
-  const summary=JSON.parse(await readFile(join(dir,"summary.json"),"utf8"));
-  expect(summary.rounds.find(r=>r.gw===20)?.status).toBe("pending");
+  const published=await winner(dir);
+  expect(published?.capture.originGW).toBe(20);
+  expect(published?.committedAt).toBeLessThan(base.deadline);
+  await expect(readFile(join(dir,"summary.json"),"utf8")).rejects.toMatchObject({code:"ENOENT"});
 }),40000);
