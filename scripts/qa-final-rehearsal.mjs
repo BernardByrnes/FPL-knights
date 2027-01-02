@@ -199,6 +199,8 @@ async function main() {
         assert.match(await readFile(join(evidence, id + ".log"), "utf8"), /"status":"disabled"/, "Unconfigured history operation did not fail closed");
       }
     });
+    await gate("A27.realIndexedDbFaults", () => node("12-real-indexeddb", clone, ["tests/local-store.browser.mjs"],
+      process.env.FK_QA_BROWSER ? { FK_CHROME_PATH: process.env.FK_QA_BROWSER } : {}));
     await gate("A27.oracle", () => node("13-oracle", clone, [join(guide, "checks", "oracle.mjs")]));
     await gate("A27.frozenProbes", () => node("14-frozen-probes", clone, [checks, "probe", "all", join(evidence, "final-probes")]));
     const built = await gate("A27.productionBuild", () => npm("15-production-build", clone, ["run", "build"]));
@@ -213,6 +215,13 @@ async function main() {
         r.cleanup?.browserClosed && r.assertions?.some(x => x.id === "A26.combined.rejectDurableWriteAndReload" && x.status === "pass")),
       "Required combined browser and fixture restoration assertions didn't pass");
       const candidates = await entries(journeys);
+      assert.match(await readFile(join(evidence, "16-production-journeys.log"), "utf8"), /Browser QA passed/, "Original browser journey was not dispatched");
+      const accuracy = await getJson(join(journeys, "accuracy-actual.json"));
+      assert.equal(accuracy.rows[0], "empty private history reads as waiting");
+      assert.deepEqual(accuracy.rows.slice(1).map(r => r.width), [320, 390, 768, 1024, 1440], "Accuracy evidence missing a real viewport");
+      assert.ok(accuracy.rows.slice(1).every(r => r.brier === .15625), "Expected exact calibration inspections");
+      assert.deepEqual(accuracy.errors, []);
+      assert.deepEqual(accuracy.writes, []);
       const plannerEvidence = candidates.filter(p => /(?:\/|^)(?:normal|missing|injury)\/browser\.json$/.test(p));
       const plannerReports = await Promise.all(plannerEvidence.map(p => getJson(join(journeys, p))));
       const plannerCases = plannerReports.flatMap(r => r.assertions ?? []);

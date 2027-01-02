@@ -783,8 +783,11 @@ export async function checkTrackedApp({ url, evidence, input }) {
     await uiClick(button(panel, "Remove tracked idea for GW37"), true);
     await uiClick(button(panel, "Cancel"), true);
     assert.deepEqual(await idbStore(page, "ideas"), two, "Cancel deleted or edited an idea");
-    await panel.getByText("See the saved lineups for GW37–GW38", { exact: true }).tap();
-    await panel.getByText(/80\.0 projected pts/i).waitFor();
+    const savedTwoWeek = panel.getByRole("listitem").filter({
+      has: panel.getByText("See the saved lineups for GW37–GW38", { exact: true }),
+    });
+    await savedTwoWeek.getByText("See the saved lineups for GW37–GW38", { exact: true }).tap();
+    await savedTwoWeek.getByText(/80\.0 projected pts/i).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: join(dir, "A25-synthetic-tracked.png") });
     await page.reload({ waitUntil: "networkidle", timeout: bootTimeout });
