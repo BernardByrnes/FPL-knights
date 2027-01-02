@@ -483,8 +483,8 @@ async function checkWatchSurfaces(browser, url, dir, { season }, log) {
   } finally { await context.close(); }
 }
 
-async function idbWatch(page) {
-  return page.evaluate(async () => {
+async function idbStore(page, store) {
+  return page.evaluate(async storeName => {
     const name = "fpl-knights";
     if (!(await indexedDB.databases()).some(db => db.name === name && db.version === 1)) throw Error("Expected live IDB v1");
     const db = await new Promise((resolve, reject) => {
@@ -494,14 +494,15 @@ async function idbWatch(page) {
     });
     try {
       return await new Promise((resolve, reject) => {
-        const tx = db.transaction("watch", "readonly");
-        const request = tx.objectStore("watch").getAll();
+        const tx = db.transaction(storeName, "readonly");
+        const request = tx.objectStore(storeName).getAll();
         tx.oncomplete = () => resolve(request.result);
         tx.onabort = () => reject(tx.error);
       });
     } finally { db.close(); }
-  });
+  }, store);
 }
+const idbWatch = page => idbStore(page, "watch");
 async function watchlist(page) {
   await navigate(page, "Players", true);
   await uiClick(button(page.getByRole("main"), /^Watchlist(?:\s+\d+)?$/i), true);
@@ -666,6 +667,177 @@ async function combined(browser, url, evidence, files, log) {
     if (page && !page.isClosed()) await page.screenshot({ path: join(evidence, "A26-combined-failure.png"), timeout: 5000 }).catch(() => {});
     throw err;
   } finally { await context.close(); }
+}
+
+const innerControl = (page, name) => page.getByRole("main").getByRole("button", { name, exact: true })
+  .or(page.getByRole("main").getByRole("tab", { name, exact: true }));
+const trackedPanel = page => page.getByRole("region", { name: "Tracked decisions", exact: true });
+async function openTeamTab(page, tab) {
+  await navigate(page, "My Team", true);
+  await uiClick(innerControl(page, tab), true);
+}
+function plannerLabel(input, id) {
+  const player = input.season.players.find(p => p.id === id);
+  assert.ok(player && player.name === "Planner " + String(id).padStart(2, "0"), "Expected the frozen planner fixture");
+  return player.name + " (" + player.team + ")";
+}
+async function qASaveTeam(page, input) {
+  await openTeamTab(page, "Squad");
+  await uiClick(button(page.getByRole("main"), "Build squad"), true);
+  for (const id of input.ids) {
+    await page.getByLabel("Search squad players", { exact: true }).fill(input.season.players.find(p => p.id === id).name);
+    await uiClick(button(page.getByRole("main"), "Add " + plannerLabel(input, id)), true);
+  }
+  await page.getByText("Financial inputs (optional)", { exact: true }).tap();
+  await page.getByLabel("Bank (£m)", { exact: true }).fill("0.4");
+  await page.getByLabel("Free transfers", { exact: true }).fill("0");
+  for (const id of input.ids) await page.getByLabel("Actual sale price (£m) · " + plannerLabel(input, id), { exact: true }).fill("5.0");
+  await uiClick(button(page, "Confirm finances for GW37"), true);
+  await uiClick(button(page, "Save team"), true);
+  await page.getByRole("list", { name: "Saved squad", exact: true }).waitFor();
+  const rows = await idbStore(page, "teams");
+  assert.equal(rows.length, 1);
+  assert.deepEqual(rows[0].ids, input.ids);
+  assert.equal(rows[0].bank10, 4);
+  assert.equal(rows[0].ft, 0);
+  assert.equal(rows[0].financeGW, 37);
+}
+const recommendation = page => page.getByRole("article", { name: "Top recommendation", exact: true });
+const transfers = page => page.getByRole("region", { name: "Personalised transfers", exact: true });
+async function calc(page) {
+  await uiClick(button(transfers(page), "Calculate transfers"), true);
+  await recommendation(page).waitFor({ timeout: bootTimeout });
+  return recommendation(page);
+}
+async function commitIdea(page, rec, n) {
+  await uiClick(button(rec, "Track this decision"), true);
+  await page.waitForFunction(expected => Number(document.documentElement.dataset.qaIdeaWrites) === expected, n, { timeout: 8000 });
+  await transfers(page).getByRole("status").filter({ hasText: /decision tracked.*no transfer was executed/i }).waitFor();
+  await page.waitForFunction(el => !el.disabled, await button(rec, "Track this decision").elementHandle(), { timeout: 5000 });
+  return idbStore(page, "ideas");
+}
+
+/** Scope A25 to the planner harness's real, fresh GW37 server and frozen 15.
+ * Private data is exercised only inside a new browser context. No live lookup.
+ */
+export async function checkTrackedApp({ url, evidence, input }) {
+  const target = loopback(url), dir = join(await realpath(evidence), "tracked-app-" + randomUUID());
+  await mkdir(dir);
+  const log = { id: "A25.personalIntegrated", synthetic: true, network: [], errors: [], failed: [], prohibited: [],
+    refresh: [], assertions: [], status: "failed" };
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.FK_QA_BROWSER || undefined,
+    channel: process.env.FK_QA_BROWSER ? undefined : process.env.FK_QA_CHANNEL || undefined });
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
+  let page;
+  try {
+    assert.equal(input.target, 37);
+    assert.deepEqual(input.ids, Array.from({ length: 15 }, (_, i) => i + 1));
+    const observe = await listen(context, target, log, "A25");
+    await context.addInitScript(() => {
+      // Use the real request/transaction. Count writes without replacing their outcome.
+      const native = IDBDatabase.prototype.transaction;
+      IDBDatabase.prototype.transaction = function (names, mode, options) {
+        const tx = native.call(this, names, mode, options);
+        if (this.name === "fpl-knights" && mode === "readwrite" && (names === "ideas" || Array.isArray(names) && names.includes("ideas"))) {
+          const html = document.documentElement;
+          html.dataset.qaIdeaWrites = String(Number(html.dataset.qaIdeaWrites || "0") + 1);
+        }
+        return tx;
+      };
+    });
+    page = observe(await context.newPage());
+    const deadline = Date.parse(input.season.deadline);
+    assert.ok(deadline > Date.now() && deadline < Date.now() + 24 * 3600_000);
+    await page.clock.install({ time: new Date() });
+    assert.equal((await page.goto(target.href, { waitUntil: "networkidle", timeout: bootTimeout })).status(), 200);
+    await heading(page, dests[0][2]).waitFor();
+    await openTeamTab(page, "Tracked decisions");
+    await trackedPanel(page).getByText(/no tracked ideas this season/i).waitFor();
+    await trackedPanel(page).getByText(/not included in site-wide accuracy/i).waitFor();
+    assert.deepEqual(await idbStore(page, "ideas"), []);
+    await qASaveTeam(page, input);
+    await openTeamTab(page, "Transfers");
+    let card = await calc(page);
+    assert.equal(await card.getByText("Net vs hold", { exact: true }).locator("..").locator("dd").innerText(), "+2.00");
+    const first = await commitIdea(page, card, 1);
+    assert.equal(first.length, 1);
+    assert.equal(first[0].targetGW, 37);
+    assert.equal(first[0].horizon, 2);
+    assert.equal(first[0].hit, 4);
+    assert.deepEqual(first[0].out, [15]);
+    assert.deepEqual(first[0].in, [16]);
+    assert.deepEqual(first[0].original.map(w => w.score), [71, 69]);
+    assert.deepEqual(first[0].proposed.map(w => w.score), [80, 66]);
+    assert.deepEqual(await commitIdea(page, card, 2), first, "Duplicate decision changed durable identity or row bytes");
+    await transfers(page).getByLabel("Forecast horizon", { exact: true }).selectOption("1");
+    card = await calc(page);
+    const two = await commitIdea(page, card, 3);
+    assert.equal(two.length, 2);
+    const another = two.find(row => row.ideaId !== first[0].ideaId);
+    assert.ok(another && another.horizon === 1);
+    log.assertions.push("A25.trackSameDecisionTwiceAndRetainDistinctHorizon");
+
+    await openTeamTab(page, "Tracked decisions");
+    const panel = trackedPanel(page);
+    await panel.getByText(/pending checked results/i).first().waitFor();
+    await uiClick(button(panel, "Remove tracked idea for GW37"), true);
+    await uiClick(button(panel, "Cancel"), true);
+    assert.deepEqual(await idbStore(page, "ideas"), two, "Cancel deleted or edited an idea");
+    await panel.getByText("See the saved lineups for GW37–GW38", { exact: true }).tap();
+    await panel.getByText(/80\.0 projected pts/i).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.screenshot({ path: join(dir, "A25-synthetic-tracked.png") });
+    await page.reload({ waitUntil: "networkidle", timeout: bootTimeout });
+    await heading(page, dests[0][2]).waitFor();
+    await openTeamTab(page, "Tracked decisions");
+    await panel.getByText("See the saved lineups for GW37–GW38", { exact: true }).waitFor();
+    assert.deepEqual(await idbStore(page, "ideas"), two, "Reload changed frozen lineups or privacy state");
+    log.assertions.push("A25.mobileReopenCancelAndReload");
+
+    await openTeamTab(page, "Transfers");
+    card = await calc(page);
+    await button(card, "Track this decision").waitFor();
+    assert.equal(await button(card, "Track this decision").isEnabled(), true);
+    await page.clock.setSystemTime(new Date(deadline));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.getByRole("status").filter({ hasText: /deadline has passed|deadline is closed/i }).first().waitFor();
+    const atDeadline = button(transfers(page), "Track this decision");
+    assert.ok(!(await atDeadline.count()) || await atDeadline.isDisabled(), "New tracking remained actionable at the exact trusted deadline");
+    assert.deepEqual(await idbStore(page, "ideas"), two);
+    log.assertions.push("A25.exactDeadlineWithholdsNewTracking");
+
+    await openTeamTab(page, "Squad");
+    await uiClick(button(page.getByRole("main"), "Edit team"), true);
+    await uiClick(button(page.getByRole("main"), "Swap " + plannerLabel(input, 15)), true);
+    await page.getByLabel("Search squad players", { exact: true }).fill("Planner 16");
+    await uiClick(button(page.getByRole("main"), "Select " + plannerLabel(input, 16)), true);
+    await uiClick(button(page.getByRole("main"), "Save team"), true);
+    await page.getByRole("list", { name: "Saved squad", exact: true }).waitFor();
+    const changedTeam = await idbStore(page, "teams");
+    assert.equal(changedTeam.length, 1);
+    assert.deepEqual(changedTeam[0].ids, [...input.ids.slice(0, -1), 16]);
+    assert.deepEqual(await idbStore(page, "ideas"), two, "Squad editing retroactively changed recorded recommendation");
+    await openTeamTab(page, "Tracked decisions");
+    await uiClick(button(panel, "Remove tracked idea for GW37"), true);
+    await uiClick(button(panel, "Confirm removal"), true);
+    await panel.getByRole("status").filter({ hasText: /tracked idea removed/i }).waitFor();
+    assert.deepEqual(await idbStore(page, "ideas"), first, "Deleting one idea removed or edited a different one");
+    assert.deepEqual(await idbStore(page, "teams"), changedTeam);
+    await page.waitForLoadState("networkidle");
+    assert.deepEqual(log.prohibited, []);
+    assert.deepEqual(log.errors, []);
+    assert.deepEqual(log.failed, []);
+    log.assertions.push("A25.squadEditPreservesDecisionAndRemoveExactlyOne");
+    log.status = "passed";
+  } catch (err) {
+    log.failure = err.message;
+    if (page && !page.isClosed()) await page.screenshot({ path: join(dir, "A25-failure.png"), timeout: 5000 }).catch(() => {});
+    throw err;
+  } finally {
+    try { await context.close(); } finally { await browser.close(); }
+    await writeFile(join(dir, "A25-personal.json"), JSON.stringify(log, null, 2));
+    console.log("A25 personal app evidence:", dir);
+  }
 }
 
 export async function checkQaJourneysExtra({ url, evidence, serverRoot, mode = "all" }) {

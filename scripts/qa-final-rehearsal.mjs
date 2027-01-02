@@ -204,7 +204,7 @@ async function main() {
     const built = await gate("A27.productionBuild", () => npm("15-production-build", clone, ["run", "build"]));
     if (built) browserPass = await gate("A27.controlledProductionJourneys", async () => {
       const journeys = join(evidence, "journeys");
-      await npm("16-production-journeys", clone, ["run", "test:journeys"], { FK_QA_DIR: journeys });
+      await npm("16-production-journeys", clone, ["run", "test:journeys"], { FK_QA_DIR: journeys, FK_PLANNER_GUIDE: guide });
       assert.ok((await entries(journeys)).some(p => p === "server.log"), "No real server startup/shutdown log");
       const packs = (await entries(journeys)).filter(p => p.endsWith("/qa-extra.json"));
       assert.ok(packs.length, "No final A26 browser packet dispatch evidence");
@@ -212,6 +212,11 @@ async function main() {
       assert.ok(final.some(r => r.status === "passed" && r.cleanup?.originalFixturesRestored &&
         r.cleanup?.browserClosed && r.assertions?.some(x => x.id === "A26.combined.rejectDurableWriteAndReload" && x.status === "pass")),
       "Required combined browser and fixture restoration assertions didn't pass");
+      const candidates = await entries(journeys);
+      const trackers = candidates.filter(p => p.endsWith("/A25-personal.json"));
+      assert.ok(trackers.length && (await Promise.all(trackers.map(p => getJson(join(journeys, p)))))
+        .some(t => t.status === "passed" && t.assertions.includes("A25.exactDeadlineWithholdsNewTracking")),
+      "Missing final A25 personal production dispatch evidence");
     });
     else journal.skipped.push({ id: "A27.controlledProductionJourneys", reason: "Production build failed" });
     benchmarkPass = await gate("A27.solverWorkload", () => node("17-solver-workload", clone, ["workers/benchmark.mjs"], {
