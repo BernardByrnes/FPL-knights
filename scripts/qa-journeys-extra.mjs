@@ -37,7 +37,9 @@ export function nearEndInputs(original, gw, playerId) {
   const player = season.players.find(p => p.id === playerId);
   assert.ok(player, "A26 doubtful test player missing");
   Object.assign(player, { status: "d", chanceNext: 75, yellowCards: 4, clubMatchesPlayed: 18,
-    news: "Synthetic QA fixture: doubtful availability." });
+    news: "Synthetic QA fixture: doubtful availability.", price: 5.0, ownership: 8 });
+  if (gw === 38) Object.assign(player, { status: "i", chanceNext: 0,
+    news: "Synthetic QA fixture: ruled out.", price: 5.2, ownership: 9.5 });
   const updatedAt = new Date(Date.parse(season.updatedAt) + (gw - 36) * 1000).toISOString();
   const deadline = new Date(Date.parse(season.deadline) + (gw - 37) * 604800_000).toISOString();
   Object.assign(season, {
@@ -224,6 +226,7 @@ async function geometry(page, mobile, destination) {
   return result;
 }
 async function inspectMatrix(browser, url, evidence, log) {
+  const failures = [];
   for (const [width, height] of widths) {
     const mobile = width <= 1120;
     const context = await browser.newContext({ viewport: { width, height }, hasTouch: mobile,
@@ -256,14 +259,17 @@ async function inspectMatrix(browser, url, evidence, log) {
         await page.keyboard.press("Escape");
         await dialog(page).waitFor({ state: "hidden" });
         await focused(more, "More trigger after Escape");
-        assert.ok(await more.evaluate(el => el.matches(":focus-visible")), "No keyboard-focus target after Escape");
+        assert.ok(await more.evaluate(el => {
+          const css = getComputedStyle(el);
+          return el.matches(":focus-visible") && ((css.outlineStyle !== "none" && parseFloat(css.outlineWidth) > 0) || css.boxShadow !== "none");
+        }), "No visible keyboard-focus indicator after Escape");
       }
       const appGuide = button(page, "Dashboard guide and data status");
       await appGuide.press("Enter");
       const guide = dialog(page).filter({ has: page.getByRole("heading", { name: "Dashboard guide" }) });
       await guide.waitFor();
       const guideText = await guide.innerText();
-      for (const concept of [/forecast/i, /histor/i, /DEFCON/i, /probabilit/i, /pric/i, /transfer/i, /(?:on (?:this|your) device|local|browser)/i, /(?:clear|delet|remov)/i]) {
+      for (const concept of [/forecast/i, /(?:histor|observed |recorded)/i, /DEFCON/i, /probabilit/i, /(?:sale price|selling price)/i, /transfer/i, /(?:on (?:this|your) device|local|browser)/i, /(?:clear|delet|remov)/i]) {
         assert.match(guideText, concept, "Guide omits a required concept");
       }
       await page.keyboard.press("Escape");
@@ -298,8 +304,12 @@ async function inspectMatrix(browser, url, evidence, log) {
           boxes[i].x < boxes[i + 1].x && boxes[i].right <= boxes[i + 1].x + 1, "Home tables stopped fitting in two columns");
       }
       log.assertions.push({ id: "A26.matrix." + width, status: "pass" });
+    } catch (err) {
+      failures.push(err);
+      log.assertions.push({ id: "A26.matrix." + width, status: "failed", message: err.message });
     } finally { await context.close(); }
   }
+  if (failures.length) throw new AggregateError(failures, failures.map(err => err.message).join("; "));
 }
 
 function opponents(season, team, gw) {
@@ -361,7 +371,10 @@ async function captureA09(browser, url, dir, input, log) {
       const forecast = page.locator(".projection-row").filter({ has: page.getByText(player.name, { exact: true }) });
       await forecast.locator(".projection-opponent").first().waitFor();
       assert.equal((await forecast.locator(".projection-opponent").first().innerText()).trim(), expected);
-      await navigate(page, "Home", touch);
+      if (touch && await button(nav(page, true), "Overview").count()) {
+        await uiClick(button(nav(page, true), "Overview"), true); // T04 mobile name before T07 cutover.
+        await heading(page, dests[0][2]).waitFor();
+      } else await navigate(page, "Home", touch);
       await uiClick(button(page, "Open Transfer Finder"), touch);
       await selectFinderOutgoing(page, player, touch);
       const hold = page.locator(".transfer-result").filter({ hasText: /hold current player/i });
@@ -391,7 +404,7 @@ async function captureA09(browser, url, dir, input, log) {
   }
 }
 
-async function watchSurface(root, player, label, leg, { key = false, touch = false } = {}) {
+async function watchSurface(root, player, label, leg, { key = false, touch = false, disappears = false } = {}) {
   const name = rx(player.name), club = rx(player.team);
   let target = button(root, leg === "add"
     ? new RegExp("^(Watch " + name + " \\(" + club + "\\)|Add " + name + "(?: \\(" + club + "\\))? to watchlist)$", "i")
@@ -401,6 +414,7 @@ async function watchSurface(root, player, label, leg, { key = false, touch = fal
   assert.equal(await target.evaluate(el => el.parentElement.closest("button") === null), true, label + " nested button");
   if (key) await target.press("Space");
   else await uiClick(target, touch);
+  if (disappears) { await target.waitFor({ state: "hidden" }); return; }
   target = button(root, leg === "remove"
     ? new RegExp("^(Watch " + name + " \\(" + club + "\\)|Add " + name + "(?: \\(" + club + "\\))? to watchlist)$", "i")
     : new RegExp("^(Unwatch " + name + " \\(" + club + "\\)|Remove " + name + "(?: \\(" + club + "\\))? from watchlist)$", "i"));
@@ -460,11 +474,8 @@ async function checkWatchSurfaces(browser, url, dir, { season }, log) {
     const persisted = await watchlist(page);
     await persisted.getByText(gemName, { exact: true }).waitFor();
     await page.screenshot({ path: join(dir, "A13-integrated-stars-reload.png") });
-    await watchSurface(persisted, { name: gemName, team: gemTeam }, "Watchlist", "remove", { key: true }).catch(async err => {
-      // Removing the last row intentionally replaces its button with an empty state.
-      if (await persisted.getByText(/No watched players yet/i).count()) return;
-      throw err;
-    });
+    // Removing the last row intentionally replaces its button with an empty state.
+    await watchSurface(persisted, { name: gemName, team: gemTeam }, "Watchlist", "remove", { key: true, disappears: true });
     await persisted.getByText(/No watched players yet/i).waitFor();
     await focused(persisted.getByRole("heading", { name: /^Watchlist/i }), "Watchlist heading after final removal");
     assert.deepEqual(await idbWatch(page), []);
@@ -541,11 +552,20 @@ async function combined(browser, url, evidence, files, log) {
     assert.match(await peerList.locator(rowSelector).innerText(), /doubtful/i);
     await uiClick(button(profile, "Close"), true);
     await profile.waitFor({ state: "hidden" });
+    const second = original.season.players.find(p => p.id !== player.id && p.team === player.team &&
+      p.position === "Defender" && original.season.players.filter(q => q.name === p.name && q.team === p.team).length === 1);
+    assert.ok(second, "Independent watchlist record missing in controlled roster");
+    await navigate(page, "Players", true);
+    await page.getByLabel("Search players", { exact: true }).fill(second.fullName);
+    const secondExplorer = page.locator(".player-table-row").filter({ has: page.getByText(second.name, { exact: true }) });
+    await watchSurface(secondExplorer, second, "Second watch record", "add", { touch: true });
+    const secondSelector = '[data-watch-id="' + second.id + '"]';
+    await peerList.locator(secondSelector).waitFor();
     const before = await idbWatch(page);
-    assert.equal(before.length, 1);
-    assert.equal(before[0].playerId, player.id);
-    assert.equal(before[0].baseline.status, "d");
+    assert.equal(before.length, 2);
+    assert.equal(before.find(r => r.playerId === player.id)?.baseline.status, "d");
     log.assertions.push({ id: "A26.combined.addDoubtfulAndCrossTab", status: "pass" });
+    await navigate(page, "Home", true);
     const homeFinder = button(page, "Open Transfer Finder");
     await uiClick(homeFinder, true);
     await heading(page, dests.at(-1)[2]).waitFor();
@@ -578,6 +598,11 @@ async function combined(browser, url, evidence, files, log) {
     await watched.waitFor();
     const newWindow = watched.getByText("New window", { exact: true });
     assert.equal(await newWindow.count(), 2, "Watch baselines must not compare unlike windows");
+    for (const value of ["+£0.2m", "+1.5 pp", "Doubtful → Injured"])
+      await watched.getByText(value, { exact: true }).waitFor();
+    await page.clock.fastForward(301_000); // another real refresh must not mark either player reviewed
+    await page.waitForFunction(() => document.querySelectorAll('[data-watch-id]').length === 2);
+    assert.deepEqual(await idbWatch(page), before, "Automatic refresh implicitly marked a baseline reviewed");
     const review = button(watched, "Mark " + player.name + " reviewed");
     // Let real put complete at the request boundary, then abort its readwrite
     // transaction before commit. Test only this disposable browser context.
@@ -597,11 +622,12 @@ async function combined(browser, url, evidence, files, log) {
         return result;
       };
     });
-    await uiClick(review, true);
+    await review.press("Enter");
     await list.getByRole("status").filter({ hasText: /review failed.*previous baselines.*retry/i }).waitFor();
     assert.equal(await page.locator("html").getAttribute("data-qa-aborted-watch-put"), "1", "Failure did not reach the real watch transaction");
     assert.deepEqual(await idbWatch(page), before, "A failed review changed durable data");
     assert.equal(await newWindow.count(), 2, "A failed review must not clear New window");
+    await focused(review, "Review after failed transaction");
     await page.screenshot({ path: join(evidence, "A26-synthetic-rejected-review.png") });
     await page.reload({ waitUntil: "networkidle", timeout: bootTimeout });
     await heading(page, dests[0][2]).waitFor();
@@ -613,6 +639,20 @@ async function combined(browser, url, evidence, files, log) {
     assert.equal(await after.getByText(/review failed/i).count(), 0, "Transient error survived reload");
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0, "Unexpected secondary storage");
     await page.screenshot({ path: join(evidence, "A26-synthetic-reload-watch.png") });
+    log.assertions.push({ id: "A26.combined.rejectDurableWriteAndReload", status: "pass" });
+    const filter = after.getByRole("textbox", { name: "Filter watchlist", exact: true });
+    await filter.fill(player.fullName);
+    assert.equal(await after.locator("[data-watch-id]").count(), 1);
+    await uiClick(button(after, "Mark reviewed (1 shown)"), true);
+    await after.getByRole("status").filter({ hasText: /Reviewed 1 player\./ }).waitFor();
+    assert.equal(await after.locator(rowSelector).getByText("New window", { exact: true }).count(), 0);
+    await filter.fill("");
+    assert.equal(await after.locator(secondSelector).getByText("New window", { exact: true }).count(), 2);
+    const saved = await idbWatch(page);
+    assert.deepEqual(saved.find(r => r.playerId === second.id), before.find(r => r.playerId === second.id), "Review of filtered row changed hidden baseline");
+    assert.equal(saved.find(r => r.playerId === player.id)?.addedAt, before.find(r => r.playerId === player.id)?.addedAt);
+    assert.equal(saved.find(r => r.playerId === player.id)?.baseline.price10, 52);
+    log.assertions.push({ id: "A13.integrated.deltasAndScopedReview", status: "pass" });
 
     const privateContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: "block" });
     try {
@@ -621,7 +661,6 @@ async function combined(browser, url, evidence, files, log) {
       await unrelatedList.getByText(/no watched players yet/i).waitFor();
       await expectCount(unrelatedList.locator(rowSelector), 0, "Watch state leaked to a separate browser");
     } finally { await privateContext.close(); }
-    log.assertions.push({ id: "A26.combined.rejectDurableWriteAndReload", status: "pass" });
     log.assertions.push({ id: "A26.combined.privateBrowserIsolated", status: "pass" });
   } catch (err) {
     if (page && !page.isClosed()) await page.screenshot({ path: join(evidence, "A26-combined-failure.png"), timeout: 5000 }).catch(() => {});
