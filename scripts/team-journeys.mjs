@@ -214,6 +214,9 @@ try{
   assert.equal(network.length,calls.length,"unexpected write or missing provider request");
   assert.ok(network.every(r=>r.path==="/api/team-lookup"&&!r.urlHasId&&r.fields.join()==="entryId"));
   assert.deepEqual(errors,[]);
+  assert.deepEqual(calls.map(c=>c.case),["native","A-first","B-current","A-last","B-current","draft-revision","navigation","gameweek-refresh","use-and-failed-save"]);
+  assert.ok(calls.every(c=>c.fields.join(",")==="entryId,season,throughGw" && Number.isInteger(c.throughGw)));
+  checks.push("A15.minimum-network-contract: exactly nine tagged lookups, only entryId in the browser POST body, only public season/throughGw added on the controlled server; no identifiers in URLs or other writes");
   checks.push("Use only alters draft and clears money; abort after actual IDB put preserves draft and old record, reload restores old team; confirmed clear preserves Watch");
   await writeFile(join(evidence,"a15-production.json"),JSON.stringify({checks,calls,network,chromium:browser.version()},null,2));
   console.log("A15 production Next browser PASS:",checks.join("; "));
