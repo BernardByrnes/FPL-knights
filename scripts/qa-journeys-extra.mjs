@@ -585,7 +585,7 @@ async function combined(browser, url, evidence, files, log) {
     log.variants.push({ gw: 38, digest: await files.change(gw38) });
     // Cross the real client refresh interval without forcing a reload or calling Next internals.
     await page.clock.fastForward(301_000);
-    await page.locator(".deadline").getByText("GW38 deadline", { exact: true }).waitFor({ timeout: bootTimeout });
+    await page.getByRole("heading", { name: /^GW38\s*[·•]\s*1-week forecast$/i }).waitFor({ timeout: bootTimeout });
     await heading(page, dests.at(-1)[2]).waitFor();
     assert.ok(log.refresh.slice(startRefresh).some(r => r.status === 200), "No actual RSC refresh was observed");
     assert.deepEqual(await horizon.locator("option").evaluateAll(options => options.map(o => o.value)), ["1"]);
