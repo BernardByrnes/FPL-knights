@@ -35,9 +35,26 @@ export function latestPublished(data:LookupSeason, now=Date.now()):{gw:number;ba
     .reduce((n,s)=>Math.max(n,s.gw),0);
   return passed>=checked&&passed>0 ? {gw:passed,basis:"deadline"} : checked>0 ? {gw:checked,basis:"latest-checked"} : null;
 }
+/**
+ * Next can normalize the internal request URL hostname to localhost even when a
+ * same-origin browser connected to its literal loopback address. Treat the
+ * incoming canonical Host as authoritative only for the same URL authority or
+ * that narrow, same-scheme/port loopback normalization. Never trust forwarded
+ * headers, arbitrary aliases, or a conflicting URL authority.
+ */
+function sameOrigin(req:Request):boolean {
+  const origin=req.headers.get("origin"), host=req.headers.get("host"), url=new URL(req.url);
+  if(!origin || !["http:","https:"].includes(url.protocol))return false;
+  if(host===null)return origin===url.origin;
+  let received:URL;
+  try{received=new URL(url.protocol+"//"+host);}catch{return false;}
+  if(received.host!==host || received.username || received.password || received.pathname!=="/" || received.search || received.hash)return false;
+  const normalizedLoopback=url.hostname==="localhost" && ["127.0.0.1","[::1]"].includes(received.hostname) && received.port===url.port;
+  return (received.origin===url.origin||normalizedLoopback)&&origin===received.origin;
+}
 export async function handleTeamLookup(req:Request, svc:LookupService):Promise<Response>{
   if(req.method!=="POST")return methodNotAllowed();
-  if(req.headers.get("origin")!==new URL(req.url).origin)return problem(403,"forbidden");
+  if(!sameOrigin(req))return problem(403,"forbidden");
   if(req.url.includes("?")||req.headers.get("content-type")?.split(";")[0].trim().toLowerCase()!=="application/json")return problem(400,"invalid_request");
   let input:unknown;
   try{input=await boundedJSON(req,1024);}catch(e){return e instanceof BodyLimit?problem(413,"too_large"):problem(400,"invalid_request");}

@@ -14,7 +14,7 @@ const close=async(s:Server)=>{const done=once(s,"close");s.close();s.closeAllCon
 const read=async(r:IncomingMessage)=>{const a:Buffer[]=[];for await(const c of r)a.push(Buffer.from(c));return Buffer.concat(a).toString("utf8");};
 describe.sequential("A14: real local provider and HTTP route service",()=>{
   let app:Server,provider:Server,site="",upstream="",serverCalls=0,host="",outboundPath="",lastKeys:string[]=[],sentPrivate=false,through=0;
-  let enabled=true,approved="https://permitted-provider.test",snapshot=base;
+  let enabled=true,approved="https://permitted-provider.test",snapshot=base,normalizedNextUrl=false;
   let status=200,reply:unknown=responseIds,mode:"json"|"large"|"redirect"|"timeout"="json";
   beforeAll(async()=>{
     provider=createServer(async(req,res)=>{
@@ -30,7 +30,7 @@ describe.sequential("A14: real local provider and HTTP route service",()=>{
     app=createServer(async(req,res)=>{
       const headers=new Headers();for(const [k,v] of Object.entries(req.headers)){if(typeof v==="string")headers.set(k,v);}
       const body=await read(req);
-      const input=new Request(site+req.url,{method:req.method,headers,body:req.method==="GET"||req.method==="HEAD"?undefined:body});
+      const input=new Request((normalizedNextUrl?site.replace("127.0.0.1","localhost"):site)+req.url,{method:req.method,headers,body:req.method==="GET"||req.method==="HEAD"?undefined:body});
       const result=await handleTeamLookup(input,{enabled,providerOrigin:approved,season:async()=>snapshot,now,transport:(u,init)=>{
         const url=new URL(String(u));host=url.origin;
         if(url.origin!=="https://permitted-provider.test")throw Error("Unexpected destination");
@@ -58,6 +58,23 @@ describe.sequential("A14: real local provider and HTTP route service",()=>{
       await check(400,"invalid_request",()=>send({body}));
     }
     await check(413,"too_large",()=>send({body:" ".repeat(1025)}));
+  });
+  it("A14.Next loopback URL normalization accepts only exact browser origin authority",async()=>{
+    normalizedNextUrl=true;
+    try {
+      const before=serverCalls;
+      const r=await send();
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual(responseIds);
+      expect(serverCalls-before).toBe(1);
+      const origin=new URL(site);
+      await check(403,"forbidden",()=>send({headers:{Origin:site.replace("127.0.0.1","localhost")}}));
+      await check(403,"forbidden",()=>send({headers:{Origin:site.replace("http:","https:")}}));
+      await check(403,"forbidden",()=>send({headers:{Origin:site,Host:"127.0.0.1:1"}}));
+      await check(403,"forbidden",()=>send({headers:{Origin:"https://foreign.test", "X-Forwarded-Host":"foreign.test", "X-Forwarded-Proto":"https"}}));
+      await check(403,"forbidden",()=>send({headers:{Origin:"http://foreign.test:"+origin.port,Host:"foreign.test:"+origin.port}}));
+      await check(403,"forbidden",()=>send({headers:{Origin:"http://127.0.0.1.evil.test:"+origin.port,Host:"127.0.0.1.evil.test:"+origin.port}}));
+    } finally { normalizedNextUrl=false; }
   });
   it("A14.disabled defaults and lack of published GW fail closed",async()=>{
     enabled=false;await check(503,"lookup_disabled");enabled=true;
