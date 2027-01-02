@@ -14,3 +14,5 @@ export const adviceLabel:Record<Exclude<AdviceState,"ready">,string>={
  stale:"Data is more than 48 hours old. Browse the figures, but wait for fresh recommendations.",
  missing:"Current recommendations need a verified deadline and complete, dated forecast."
 };
+
+export {rankCaptains} from "./captains.ts";
