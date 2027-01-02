@@ -13,7 +13,9 @@
     "test:journeys": "node scripts/journeys.mjs",
     "pretypecheck": "next typegen",
     "history:capture": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/history.mjs capture",
-    "history:score": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/history.mjs score"
+    "history:score": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/history.mjs score",
+    "prebuild": "node workers/prepare-highs.mjs",
+    "predev": "node workers/prepare-highs.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.0",

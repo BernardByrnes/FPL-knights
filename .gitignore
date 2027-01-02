@@ -10,3 +10,5 @@ gw1.csv
 fixtures1.csv
 artifacts/
 /next-env.d.ts
+
+/public/vendor/highs-1.16.0/

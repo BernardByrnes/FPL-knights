@@ -27,7 +27,7 @@ export function watchBaseline(player: Player, data: DatasetView, projections: Pr
       .sort((a,b)=>a.gw-b.gw).map(f=>"GW"+f.gw+" "+(f.home===player.team?f.away+" (H)":f.home+" (A)")),
     xPts:sumKnown(window.map(gw=>row?.weeks[gw]?.points)),xMins:sumKnown(window.map(gw=>row?.weeks[gw]?.minutes)),window,
     observedAt:stamp(data.updatedAt),forecastAt:stamp(projections?.updatedAt),
-    sourceRevision:data.updatedAt+"|"+(projections?.updatedAt??"none")+"|"+window.join(","),
+    sourceRevision:(data.revision??data.updatedAt)+"|"+(projections?.revision??projections?.updatedAt??"none")+"|"+window.join(","),
   };
 }
 const diff=(a:number|null,b:number|null)=>a===null || b===null ? null : Math.round((b-a)*100)/100;
