@@ -405,6 +405,154 @@ async function captureA09(browser, url, dir, input, log) {
   }
 }
 
+// Persist the same shape emitted by the actual ingestion after a coverage
+// failure; do not patch components or runtime selectors. A02 independently
+// verifies real CLI download failures. These variants exercise their mounted read.
+function fixtureEdgeInput(original, variant) {
+  assert.ok(["double", "incomplete", "last", "finished"].includes(variant));
+  const starts = variant === "last" || variant === "finished" ? 38 : 37;
+  const raya = original.season.players.find(p => p.name === "Raya" && p.team === "ARS");
+  assert.ok(raya);
+  const modified = nearEndInputs(original, starts, raya.id);
+  const { season } = modified;
+  const clubs = new Set(season.players.map(p => p.team));
+  for (const club of ["ARS", "BRE", "COV", "AVL"]) assert.ok(clubs.has(club), "Expected pinned club " + club);
+  const pair = (gw, id, home, away, attack, defence) => {
+    const matchId = "qa-edge-" + gw + "-" + id;
+    return { fixture: { gw, matchId, home, away }, model: [
+      { gw, matchId, team: home, opponent: away, atHome: true, toScore: attack, cleanSheet: defence },
+      { gw, matchId, team: away, opponent: home, atHome: false, toScore: 1 - defence, cleanSheet: 1 - attack },
+    ] };
+  };
+  const a = pair(37, "a", "ARS", "BRE", .8, .8);
+  // ARS is on the away side, with 20% for both metrics.
+  const b = pair(37, "b", "COV", "ARS", .8, .8);
+  const c = pair(38, "c", "BRE", "COV", .65, .35);
+  const last = pair(38, "last", "ARS", "BRE", .65, .35);
+  if (variant === "double" || variant === "incomplete") {
+    const partial = variant === "incomplete";
+    season.fixtureCoverage = { 37: "complete", 38: "unknown" };
+    season.fixtures = [a.fixture, b.fixture, ...(partial ? [c.fixture] : [])];
+    season.teamChances = [...a.model, ...(partial ? c.model : b.model)];
+  } else if (variant === "last") {
+    season.fixtureCoverage = { 38: "complete" };
+    season.fixtures = [last.fixture];
+    season.teamChances = last.model;
+  } else {
+    Object.assign(season, { nextGameweek: null, snapshotGameweek: 38, deadline: null,
+      fixtures: [], teamChances: [], fixtureCoverage: {} });
+    modified.csv = "";
+  }
+  // Strictly newer than the normal/GW37/GW38 A26 variants and preceding
+  // edge scenarios, while still fresh, so the real source chooser selects it.
+  const offset = 60_000 + 1_000 * ["double", "incomplete", "last", "finished"].indexOf(variant);
+  season.updatedAt = new Date(Date.parse(original.season.updatedAt) + offset).toISOString();
+  season.sourceCommit = digest("A09 private test snapshot " + variant).slice(0, 40);
+  modified.meta = [{ sha: digest("A09 " + variant + modified.csv).slice(0, 40),
+    commit: { committer: { date: season.updatedAt } } }];
+  return modified;
+}
+async function captureFixtureEdges(browser, url, evidence, files, log) {
+  for (const variant of ["double", "incomplete", "last", "finished"]) {
+    const input = fixtureEdgeInput(files.input, variant);
+    log.variants.push({ check: "A09", variant, digest: await files.change(input) });
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 },
+      hasTouch: true, isMobile: true, reducedMotion: "reduce", serviceWorkers: "block" });
+    let page;
+    try {
+      page = await open(context, url, await listen(context, url, log, "A09-edge-" + variant));
+      await navigate(page, "Fixtures", true);
+      const planner = page.getByRole("region", { name: "Fixture planner", exact: true });
+      const arsenal = planner.getByRole("article", { name: "ARS fixtures", exact: true });
+      const villa = planner.getByRole("article", { name: "AVL fixtures", exact: true });
+      if (variant === "finished") {
+        await planner.getByText("No upcoming gameweeks. There are no forward fixtures to grade.", { exact: true }).waitFor();
+        assert.equal(await planner.getByRole("article").count(), 0);
+        assert.equal(await planner.getByLabel(/^Gameweeks to show/).count(), 0);
+        assert.equal(await planner.locator("[data-grade]").count(), 0);
+      } else if (variant === "last") {
+        await arsenal.locator('[aria-label="GW38"]').getByText("BRE (H)", { exact: true }).waitFor();
+        assert.deepEqual(await planner.getByLabel(/^Gameweeks to show/).locator("option").evaluateAll(options => options.map(o => o.value)), ["1"]);
+        assert.equal(await planner.locator('[aria-label="GW37"],[aria-label="GW39"]').count(), 0);
+        await uiClick(button(planner.getByRole("group", { name: "Fixture view" }), "Swings"), true);
+        await arsenal.getByText("Fewer than four upcoming weeks.", { exact: true }).waitFor();
+      } else {
+        const partial = variant === "incomplete";
+        const gw37 = arsenal.locator('[aria-label="GW37"]');
+        await gw37.getByText("BRE (H)", { exact: true }).waitFor();
+        await gw37.getByText("COV (A)", { exact: true }).waitFor();
+        assert.deepEqual(await gw37.locator("[data-grade]").evaluateAll(els => els.map(e => e.getAttribute("data-grade"))),
+          ["1", partial ? "unknown" : "4"], "Wrong double grades or missing model treated as a known grade");
+        assert.equal(await gw37.getByText("Blank", { exact: true }).count(), 0);
+        await villa.locator('[aria-label="GW37"]').getByText("Blank", { exact: true }).waitFor();
+        const missing = planner.locator('[aria-label="GW38"]');
+        assert.equal(await missing.count(), 20);
+        assert.equal(await missing.getByText("Blank", { exact: true }).count(), 0, "Unavailable schedule must never become Blank");
+        assert.equal(await missing.getByText("Unknown", { exact: true }).count(), partial ? 18 : 20);
+        if (partial) {
+          const brentford = planner.getByRole("article", { name: "BRE fixtures", exact: true });
+          await brentford.locator('[aria-label="GW38"]').getByText("Partial schedule", { exact: true }).waitFor();
+          await uiClick(button(brentford, "BRE"), true);
+          const details = page.getByRole("region", { name: "BRE probability details" });
+          await details.getByText("Overall week ease: Unknown", { exact: true }).waitFor();
+          await details.getByText("Known fixture(s) only; the full round is not verified.", { exact: true }).waitFor();
+        }
+        await uiClick(button(arsenal, "ARS"), true);
+        const details = page.getByRole("region", { name: "ARS probability details", exact: true });
+        for (const name of ["To score: 80.0%", "Clean sheet: 80.0%",
+          partial ? "To score: Unknown" : "To score: 20.0%",
+          partial ? "Clean sheet: Unknown" : "Clean sheet: 20.0%"]) {
+          await details.getByText(name, { exact: true }).first().waitFor();
+        }
+        await details.getByText("Overall week ease: " + (partial ? "Unknown" : "50.0%") + " · mean across all fixtures", { exact: true }).waitFor();
+        await page.screenshot({ path: join(evidence, "A09-edge-" + variant + "-planner.png") });
+        if (!partial) {
+          // The same confirmed double, blank and unaudited round must reach
+          // actual consumer surfaces, not a separate calculation in this test.
+          const ray = input.season.players.find(p => p.name === "Raya" && p.team === "ARS");
+          const avl = input.season.players.find(p => p.team === "AVL" &&
+            input.season.players.filter(q => q.fullName === p.fullName && q.name === p.name).length === 1 &&
+            input.season.players.filter(q => q.name === p.name).length === 1 && p.price != null);
+          assert.ok(ray && avl);
+          for (const [player, expected] of [[ray, "BRE (H) · COV (A)"], [avl, "Blank"]]) {
+            await uiClick(button(page, "Find a player"), true);
+            const field = dialog(page).getByRole("textbox", { name: "Player name or club code" });
+            await field.fill(player.fullName);
+            await field.press("Enter");
+            const profile = page.getByRole("dialog", { name: player.fullName, exact: true });
+            await profile.locator(".upcoming > span").filter({ hasText: "GW37" }).getByText(expected, { exact: true }).waitFor();
+            await profile.locator(".upcoming > span").filter({ hasText: "GW38" }).getByText("Unknown", { exact: true }).waitFor();
+            await uiClick(button(profile, "Close"), true);
+            await profile.waitFor({ state: "hidden" });
+          }
+          await navigate(page, "Projections", true);
+          for (const [player, expected] of [[ray, "BRE (H) · COV (A)"], [avl, "Blank"]]) {
+            await page.getByLabel("Search projections", { exact: true }).fill(player.name);
+            const row = page.locator(".projection-row").filter({ has: page.getByText(player.name, { exact: true }) });
+            await row.locator(".projection-opponent").first().waitFor();
+            assert.deepEqual(await row.locator(".projection-opponent").evaluateAll(els => els.map(e => e.textContent)), [expected, "Unknown"]);
+          }
+          await navigate(page, "Home", true);
+          await uiClick(button(page, "Open Transfer Finder"), true);
+          await selectFinderOutgoing(page, ray, true);
+          const horizon = page.locator(".transfer-panel").getByLabel(/^Forecast window/);
+          await horizon.selectOption("2");
+          const hold = page.locator(".transfer-result").filter({ hasText: /hold current player/i });
+          assert.deepEqual(await hold.locator(".transfer-fixtures small").evaluateAll(els => els.map(e => e.textContent)),
+            ["GW37 BRE (H) · COV (A)", "GW38 Unknown"]);
+          await page.screenshot({ path: join(evidence, "A09-edge-double-finder.png") });
+        }
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      await page.screenshot({ path: join(evidence, "A09-edge-" + variant + ".png") });
+      log.assertions.push({ id: "A09.integrated.edge." + variant, status: "pass" });
+    } catch (err) {
+      if (page && !page.isClosed()) await page.screenshot({ path: join(evidence, "A09-edge-" + variant + "-failure.png"), timeout: 5000 }).catch(() => {});
+      throw err;
+    } finally { await context.close(); }
+  }
+}
+
 async function watchSurface(root, player, label, leg, { key = false, touch = false, disappears = false } = {}) {
   const name = rx(player.name), club = rx(player.team);
   let target = button(root, leg === "add"
@@ -855,14 +1003,14 @@ export async function checkTrackedApp({ url, evidence, input }) {
 }
 
 export async function checkQaJourneysExtra({ url, evidence, serverRoot, mode = "all" }) {
-  assert.ok(["all", "a09", "a13", "a26"].includes(mode), "Unknown QA packet mode");
+  assert.ok(["all", "a09", "a09-edges", "a13", "a26"].includes(mode), "Unknown QA packet mode");
   const target = loopback(url);
   const out = await realpath(evidence);
   const dir = join(out, "qa-extra-" + randomUUID());
   await mkdir(dir);
   const log = { at: new Date().toISOString(), mode, synthetic: true, browser: null, variants: [], geometry: [],
     assertions: [], network: [], errors: [], failed: [], prohibited: [], refresh: [], status: "failed", cleanup: {} };
-  const files = (mode === "all" || mode === "a26") ? await controlledFiles(serverRoot, out) : null;
+  const files = (mode === "all" || mode === "a26" || mode === "a09-edges") ? await controlledFiles(serverRoot, out) : null;
   const input = files?.input ?? JSON.parse(await readFile(join(out, "inputs.json"), "utf8"));
   const browser = await chromium.launch({ headless: true, executablePath: process.env.FK_QA_BROWSER || undefined,
     channel: process.env.FK_QA_BROWSER ? undefined : process.env.FK_QA_CHANNEL || undefined });
@@ -871,8 +1019,9 @@ export async function checkQaJourneysExtra({ url, evidence, serverRoot, mode = "
     const checks = [];
     if (mode === "all" || mode === "a09") checks.push(["A09", () => captureA09(browser, target, dir, input, log)]);
     if (mode === "all" || mode === "a13") checks.push(["A13", () => checkWatchSurfaces(browser, target, dir, input, log)]);
-    if (files) checks.push(["A26 matrix", () => inspectMatrix(browser, target, dir, log)],
+    if (mode === "all" || mode === "a26") checks.push(["A26 matrix", () => inspectMatrix(browser, target, dir, log)],
       ["A26 combined", () => combined(browser, target, dir, files, log)]);
+    if (mode === "all" || mode === "a09-edges") checks.push(["A09 edges", () => captureFixtureEdges(browser, target, dir, files, log)]);
     const failures = [];
     for (const [name, run] of checks) {
       try { await run(); }
@@ -903,6 +1052,6 @@ export async function checkQaJourneysExtra({ url, evidence, serverRoot, mode = "
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2] ?? "all";
   assert.ok(process.env.FK_QA_URL && process.env.FK_QA_DIR, "Run in controlled production journeys (FK_QA_URL and FK_QA_DIR required)");
-  if (mode === "all" || mode === "a26") assert.ok(process.env.FK_QA_SERVER_ROOT, "A26 requires FK_QA_SERVER_ROOT");
+  if (mode === "all" || mode === "a26" || mode === "a09-edges") assert.ok(process.env.FK_QA_SERVER_ROOT, "Controlled scenarios require FK_QA_SERVER_ROOT");
   await checkQaJourneysExtra({ url: process.env.FK_QA_URL, evidence: process.env.FK_QA_DIR, serverRoot: process.env.FK_QA_SERVER_ROOT, mode });
 }
