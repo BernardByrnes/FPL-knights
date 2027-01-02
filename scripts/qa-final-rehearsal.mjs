@@ -236,6 +236,7 @@ async function main() {
     else journal.skipped.push({ id: "A27.controlledProductionJourneys", reason: "Production build failed" });
     benchmarkPass = await gate("A27.solverWorkload", () => node("17-solver-workload", clone, ["workers/benchmark.mjs"], {
       FK_QA_DIR: evidence,
+      ...(process.env.FK_QA_BROWSER && !process.env.FK_BROWSER_PATH ? { FK_BROWSER_PATH: process.env.FK_QA_BROWSER } : {}),
     }));
     await run("18-diff-check", clone, "git", ["diff", "--check", BASE, "HEAD"]);
     await run("19-diff-stat", clone, "git", ["diff", "--stat", BASE, "HEAD"]);

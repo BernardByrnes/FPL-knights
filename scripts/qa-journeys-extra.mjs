@@ -167,7 +167,8 @@ async function listen(context, url, log, label) {
   });
   context.on("requestfailed", req => {
     const target = new URL(req.url());
-    log.failed.push({ label, path: target.pathname, code: req.failure()?.errorText, type: req.resourceType() });
+    log.failed.push({ label, path: target.pathname, queryKeys: [...target.searchParams.keys()],
+      code: req.failure()?.errorText, type: req.resourceType() });
   });
   context.on("response", res => {
     const target = new URL(res.url());
@@ -513,6 +514,18 @@ async function watchlist(page) {
 async function expectCount(locator, count, label) {
   assert.equal(await locator.count(), count, label);
 }
+async function advanceRefresh(page) {
+  const [response] = await Promise.all([
+    page.waitForResponse(r => {
+      const target = new URL(r.url());
+      return target.pathname === "/" && target.searchParams.has("_rsc") && r.status() === 200;
+    }, { timeout: bootTimeout }),
+    page.clock.fastForward(301_000),
+  ]);
+  assert.equal(await response.finished(), null, "Refresh fired but was cancelled before completing");
+  assert.match(response.headers()["cache-control"], /no-store/);
+  await page.waitForLoadState("networkidle");
+}
 async function combined(browser, url, evidence, files, log) {
   const original = files.input;
   const player = original.season.players.find(p => p.name === "Raya" && p.team === "ARS");
@@ -584,7 +597,7 @@ async function combined(browser, url, evidence, files, log) {
     const startRefresh = log.refresh.length;
     log.variants.push({ gw: 38, digest: await files.change(gw38) });
     // Cross the real client refresh interval without forcing a reload or calling Next internals.
-    await page.clock.fastForward(301_000);
+    await advanceRefresh(page);
     await page.getByRole("heading", { name: /^GW38\s*[·•]\s*1-week forecast$/i }).waitFor({ timeout: bootTimeout });
     await heading(page, dests.at(-1)[2]).waitFor();
     assert.ok(log.refresh.slice(startRefresh).some(r => r.status === 200), "No actual RSC refresh was observed");
@@ -601,7 +614,7 @@ async function combined(browser, url, evidence, files, log) {
     assert.equal(await newWindow.count(), 2, "Watch baselines must not compare unlike windows");
     for (const value of ["+£0.2m", "+1.5 pp", "Doubtful → Injured"])
       await watched.getByText(value, { exact: true }).waitFor();
-    await page.clock.fastForward(301_000); // another real refresh must not mark either player reviewed
+    await advanceRefresh(page); // another real refresh must not mark either player reviewed
     await page.waitForFunction(() => document.querySelectorAll('[data-watch-id]').length === 2);
     assert.deepEqual(await idbWatch(page), before, "Automatic refresh implicitly marked a baseline reviewed");
     const review = button(watched, "Mark " + player.name + " reviewed");
@@ -783,11 +796,9 @@ export async function checkTrackedApp({ url, evidence, input }) {
     await uiClick(button(panel, "Remove tracked idea for GW37"), true);
     await uiClick(button(panel, "Cancel"), true);
     assert.deepEqual(await idbStore(page, "ideas"), two, "Cancel deleted or edited an idea");
-    const savedTwoWeek = panel.getByRole("listitem").filter({
-      has: panel.getByText("See the saved lineups for GW37–GW38", { exact: true }),
-    });
-    await savedTwoWeek.getByText("See the saved lineups for GW37–GW38", { exact: true }).tap();
-    await savedTwoWeek.getByText(/80\.0 projected pts/i).waitFor();
+    const savedTwoWeek = panel.getByText("See the saved lineups for GW37–GW38", { exact: true });
+    await savedTwoWeek.tap();
+    await savedTwoWeek.locator("..").getByText(/80\.0 projected pts/i).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.screenshot({ path: join(dir, "A25-synthetic-tracked.png") });
     await page.reload({ waitUntil: "networkidle", timeout: bootTimeout });
