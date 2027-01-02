@@ -41,7 +41,7 @@ function LineupSection({ data, view, team, adviceReady, onEdit, onFinder, onProf
       : "Pick from your own squad. All scores are estimates, not official manager points."}</p>
     <div className={styles.controls}>
       {!!view.input.gw.length && <label>Lineup gameweek
-        <select value={week} onChange={e => setSelected(Number(e.target.value))}>
+        <select aria-label="Lineup gameweek" value={week} onChange={e => setSelected(Number(e.target.value))}>
           {view.input.gw.map(g => <option key={g} value={g}>GW{g}</option>)}
         </select>
       </label>}

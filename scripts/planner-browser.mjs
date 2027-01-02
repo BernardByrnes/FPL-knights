@@ -182,7 +182,7 @@ async function checkLineup(page,evidence) {
   await visible(panel.getByText(/Verified blank/).first());
   await b(panel,"Show lineup list").click();
   assert.deepEqual(await ids(getXI(panel,"Starting XI list")),[1,3,4,5,8,9,10,11,13,14,15]);
-  await panel.getByLabel("Lineup gameweek",{exact:true}).selectOption("38");
+  await panel.getByLabel(/^Lineup gameweek/).selectOption("38");
   await isVisible(panel,"69.00 xPts");
   assert.equal(await panel.locator('[data-role="Captain"]').getAttribute("data-player-id"),"13");
   assert.equal(await panel.locator('[data-role="Vice-captain"]').getAttribute("data-player-id"),"9");
@@ -190,6 +190,15 @@ async function checkLineup(page,evidence) {
   for (const width of [320,390,768,1024,1440]) {
     await page.setViewportSize({width,height:width > 700 ? 1000 : 844});
     await noOverflow(page);
+    await isVisible(panel,"3-4-3");
+    const lastBench = panel.getByRole("list",{name:"Bench in substitute order",exact:true}).getByRole("button").last();
+    await lastBench.scrollIntoViewIfNeeded();
+    assert.ok(await lastBench.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      return !!hit && el.contains(hit) && r.width >= 44 && r.height >= 44;
+    }), "Last bench player is unreachable at " + width + "px");
+    await page.evaluate(() => scrollTo(0,0));
     await page.screenshot({path:join(evidence,"A17-lineup-"+width+".png")});
   }
 }
@@ -210,13 +219,13 @@ async function checkTransfers(page,context,url,input,evidence) {
   assert.equal(await rec.locator("[data-out][data-in]").getAttribute("data-in"),"16");
   await rec.getByRole("button",{name:"Compare Planner 15 and Planner 16",exact:true}).click();
   assert.deepEqual(await page.locator(".selection-grid .selection:not(.vacant) > b").allTextContents(),["Planner 15","Planner 16"]);
-  await b(page,"Back to transfer plan").click();
+  await page.getByRole("button",{name:/^Back to (transfer plan|transfers)$/}).click();
   await visible(rec);
   await b(rec,"Preview lineup").click();
   const preview = region(page,"Transfer lineup preview");
   await isVisible(preview,"80.00 xPts");
   assert.equal(await preview.locator('[data-role="Captain"]').getAttribute("data-player-id"),"16");
-  await preview.getByLabel("Preview gameweek",{exact:true}).selectOption("38");
+  await preview.getByLabel(/^Preview gameweek/).selectOption("38");
   await isVisible(preview,"66.00 xPts");
   assert.equal(await preview.locator('[data-role="Captain"]').getAttribute("data-player-id"),"13");
   await page.screenshot({path:join(evidence,"A19-transfer-preview.png")});
@@ -276,7 +285,7 @@ async function checkOptimiser(page, input, evidence, audit) {
   await score(146);
   assert.equal(await metric(result,"Squad cost · cap"),"£75.4m · £75.4m");
   assert.equal(await result.locator('[data-role="Captain"]').getAttribute("data-player-id"),"16");
-  await result.getByLabel("Optimiser gameweek",{exact:true}).selectOption("38");
+  await result.getByLabel(/^Optimiser gameweek/).selectOption("38");
   assert.equal(await result.locator('[data-role="Captain"]').getAttribute("data-player-id"),"13");
   await page.screenshot({path:join(evidence,"A21-wildcard.png")});
   const first = new Set(await ids(result.locator("[data-player-id]")));
@@ -308,13 +317,13 @@ async function checkOptimiser(page, input, evidence, audit) {
   await opt("Exclude",player(input,16)).click();
   await search.fill("Planner 15");
   await opt("Lock",player(input,15)).click();
-  await panel.getByLabel("Formation",{exact:true}).selectOption("4-4-2");
+  await panel.getByLabel(/^Formation/).selectOption("4-4-2");
   await b(panel,"Generate plan").click();
   await visible(result);
   assert.ok((await ids(result.locator("[data-player-id]"))).includes(15));
   await isVisible(result,"4-4-2");
   await opt("Lock",player(input,15)).click();
-  await panel.getByLabel("Formation",{exact:true}).selectOption("auto");
+  await panel.getByLabel(/^Formation/).selectOption("auto");
   await b(panel,"Best XI").click();
   await b(panel,"Generate plan").click();
   await score(80);
@@ -386,9 +395,8 @@ export async function checkPlannerJourneys({url,evidence,input}) {
       await nav(page,"Overview");
       assert.equal(await page.locator(".squad-panel .squad-totals").innerText(),beforeHome);
       await lookupPreview(page);
-      await isVisible(lineup(page),"71.00 xPts").catch(async () => {
-        await lineup(page).getByLabel("Lineup gameweek").selectOption("37");await isVisible(lineup(page),"71.00 xPts");
-      });
+      await lineup(page).getByLabel(/^Lineup gameweek/).selectOption("37");
+      await isVisible(lineup(page),"71.00 xPts");
       assert.deepEqual((await readTeam(page)).ids,restoreIds);
       assertions.push("A17.authorized-unsaved-preview-and-unchanged-home");
       await page.clock.install({time:new Date(input.season.deadline).getTime()-30_000});
@@ -411,6 +419,7 @@ export async function checkPlannerJourneys({url,evidence,input}) {
   } catch (e) {
     await page.screenshot({path:join(evidence,"failure.png")}).catch(() => {});
     await writeFile(join(evidence,"failure.txt"),String(e?.stack ?? e));
+    await writeFile(join(evidence,"failure-aria.txt"),await page.locator("body").ariaSnapshot().catch(() => "unavailable"));
     throw e;
   } finally {
     await writeFile(join(evidence,"browser.json"),JSON.stringify({assertions,...audit},null,2));

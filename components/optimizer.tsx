@@ -107,7 +107,7 @@ export default function SquadOptimiser({ view, data, team, adviceReady, current,
         <input type="number" inputMode="numeric" min={0} max={90} value={minutes} onChange={e => { reset(); setMinutes(e.target.value); }}/>
       </label>
       <label>Formation
-        <select value={formation} onChange={e => { reset(); setFormation(e.target.value); }}>
+        <select aria-label="Formation" value={formation} onChange={e => { reset(); setFormation(e.target.value); }}>
           <option value="auto">Automatic</option>{formations.map(f => <option key={formationName(f)}>{formationName(f)}</option>)}
         </select>
       </label>
@@ -177,7 +177,7 @@ export default function SquadOptimiser({ view, data, team, adviceReady, current,
       <ul className={styles.weekScores} aria-label="Strategy score by gameweek">{plan.weeks.map(w =>
         <li key={w.gw}>GW{w.gw}: <b>{number(w.score, 2)} xPts</b></li>)}</ul>
       <div className={styles.controls}><label>Optimiser gameweek
-        <select value={visibleWeek.gw} onChange={e => setGameweek(Number(e.target.value))}>
+        <select aria-label="Optimiser gameweek" value={visibleWeek.gw} onChange={e => setGameweek(Number(e.target.value))}>
           {plan.weeks.map(w => <option key={w.gw} value={w.gw}>GW{w.gw}</option>)}
         </select>
       </label></div>

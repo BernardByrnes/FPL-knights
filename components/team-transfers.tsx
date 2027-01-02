@@ -123,12 +123,12 @@ export default function TeamTransfers({ view, team, data, panelActive, adviceRea
     {team?.preview && <p className={styles.notice}>Unsaved squad preview. No saved team will be changed.</p>}
     <div className={styles.controls}>
       <label>Forecast horizon
-        <select value={horizon} onChange={e => { reset(); setHorizon(Number(e.target.value)); }}>
+        <select aria-label="Forecast horizon" value={horizon} onChange={e => { reset(); setHorizon(Number(e.target.value)); }}>
           <option value={1}>1 GW</option><option value={3}>3 GWs</option><option value={5}>5 GWs</option>
         </select>
       </label>
       <label>Maximum transfers
-        <select value={maxMoves} onChange={e => { reset(); setMaxMoves(Number(e.target.value)); }}>
+        <select aria-label="Maximum transfers" value={maxMoves} onChange={e => { reset(); setMaxMoves(Number(e.target.value)); }}>
           <option value={0}>0 · Hold only</option><option value={1}>1 move</option><option value={2}>2 simultaneous moves</option>
         </select>
       </label>
@@ -174,7 +174,7 @@ export default function TeamTransfers({ view, team, data, panelActive, adviceRea
       <p className={styles.muted}>This comparison leaves the saved squad unchanged.</p>
       <div className={styles.controls}>
         <label>Preview gameweek
-          <select value={selectedWeek.gw} onChange={e => setPreview(p => p && { ...p, gw: Number(e.target.value) })}>
+          <select aria-label="Preview gameweek" value={selectedWeek.gw} onChange={e => setPreview(p => p && { ...p, gw: Number(e.target.value) })}>
             {selected.weeks.map(w => <option key={w.gw} value={w.gw}>GW{w.gw}</option>)}
           </select>
         </label>

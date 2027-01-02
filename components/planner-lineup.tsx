@@ -61,9 +61,9 @@ export default function PlannerLineup({ lineup, data, byId, normalized, week, in
   }
   return <div className={styles.lineup} data-gw={week} aria-label={"GW" + week + " lineup"}>
     <div className={styles.lineupHead}>
-      <div><h3>GW{week} · <span className="formation">{form}</span></h3><p className={styles.muted}>Fixed XI; no simulated autosubs.</p></div>
+      <div><h3>GW{week} · <span className={styles.formationBadge}>{form}</span></h3><p className={styles.muted}>Fixed XI; no simulated autosubs.</p></div>
       <div className={styles.lineupTotal}><strong>{number(lineup.score, 2)} xPts</strong><small>XI total · captain doubled</small></div>
-      <button aria-label={list ? "Show lineup pitch" : "Show lineup list"} aria-pressed={list} onClick={() => setList(v => !v)}>
+      <button className={styles.viewToggle} aria-label={list ? "Show lineup pitch" : "Show lineup list"} aria-pressed={list} onClick={() => setList(v => !v)}>
         <LayoutList size={15} aria-hidden/> {list ? "Pitch" : "List"}
       </button>
     </div>
