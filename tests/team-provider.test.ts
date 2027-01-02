@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createServer, type Server, type IncomingMessage } from "node:http";
+import { createServer, request, type Server, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import { handleTeamLookup, latestPublished, type LookupSeason } from "../lib/team-provider";
 
@@ -43,6 +43,18 @@ describe.sequential("A14: real local provider and HTTP route service",()=>{
   afterAll(async()=>{await close(app);await close(provider);});
   const send=(extra:RequestInit={},suffix="")=>fetch(site+"/api/team-lookup"+suffix,{method:"POST",body:JSON.stringify({entryId:"1000000001"}),...extra,
     headers:{Origin:site,"Content-Type":"application/json",...extra.headers}});
+  // Undici may replace an explicit Host header with the URL's authority.
+  // Use node:http for raw conflicting-authority regression requests.
+  const sendRaw=(headers:Record<string,string>)=>new Promise<Response>((resolve,reject)=>{
+    const r=request(site+"/api/team-lookup",{method:"POST",headers:{"Origin":site,"Content-Type":"application/json",...headers}},async incoming=>{
+      try{
+        const resultHeaders=new Headers();
+        for(const [k,v] of Object.entries(incoming.headers))if(typeof v==="string")resultHeaders.set(k,v);
+        resolve(new Response(await read(incoming),{status:incoming.statusCode,headers:resultHeaders}));
+      }catch(error){reject(error);}
+    });
+    r.on("error",reject);r.end(JSON.stringify({entryId:"1000000001"}));
+  });
   async function check(code:number,error:string,doSend:()=>Promise<Response>=send,increment=0){
     const before=serverCalls;const result=await doSend();expect(result.status).toBe(code);
     expect(result.headers.get("cache-control")).toBe("no-store");expect(result.headers.has("access-control-allow-origin")).toBe(false);
@@ -70,10 +82,10 @@ describe.sequential("A14: real local provider and HTTP route service",()=>{
       const origin=new URL(site);
       await check(403,"forbidden",()=>send({headers:{Origin:site.replace("127.0.0.1","localhost")}}));
       await check(403,"forbidden",()=>send({headers:{Origin:site.replace("http:","https:")}}));
-      await check(403,"forbidden",()=>send({headers:{Origin:site,Host:"127.0.0.1:1"}}));
+      await check(403,"forbidden",()=>sendRaw({Origin:site,Host:"127.0.0.1:1"}));
       await check(403,"forbidden",()=>send({headers:{Origin:"https://foreign.test", "X-Forwarded-Host":"foreign.test", "X-Forwarded-Proto":"https"}}));
-      await check(403,"forbidden",()=>send({headers:{Origin:"http://foreign.test:"+origin.port,Host:"foreign.test:"+origin.port}}));
-      await check(403,"forbidden",()=>send({headers:{Origin:"http://127.0.0.1.evil.test:"+origin.port,Host:"127.0.0.1.evil.test:"+origin.port}}));
+      await check(403,"forbidden",()=>sendRaw({Origin:"http://foreign.test:"+origin.port,Host:"foreign.test:"+origin.port}));
+      await check(403,"forbidden",()=>sendRaw({Origin:"http://127.0.0.1.evil.test:"+origin.port,Host:"127.0.0.1.evil.test:"+origin.port}));
     } finally { normalizedNextUrl=false; }
   });
   it("A14.disabled defaults and lack of published GW fail closed",async()=>{
