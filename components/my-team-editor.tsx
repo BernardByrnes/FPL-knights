@@ -15,6 +15,7 @@ type Props = {
   onSaved: (row: TeamRow | null) => void;
   active: boolean;
   editRequest?: number;
+  onPreviewLineup?: (ids: number[]) => void;
 };
 type LookupState =
   | { kind: "idle" | "pending" }
@@ -27,7 +28,7 @@ const money = (p: Player) => p.price == null ? "Price unavailable" : "£" + p.pr
 const conflictError = (e: unknown) => e instanceof Error && e.message.includes("saved team changed");
 const marker = { kind: "idle" } as const;
 
-export default function MyTeamEditor({ data, store, saved, onSaved, active, editRequest = 0 }: Props) {
+export default function MyTeamEditor({ data, store, saved, onSaved, active, editRequest = 0, onPreviewLineup }: Props) {
   const target = data.nextGameweek;
   const [draft, setDraft] = useState<TeamDraft | null>(null);
   const [query, setQuery] = useState("");
@@ -156,6 +157,11 @@ export default function MyTeamEditor({ data, store, saved, onSaved, active, edit
     setMessage("Published squad copied to the draft. Financial inputs were cleared. Save team to keep this squad on this device.");
     focusNext.current = "search";
   }
+  function previewLineup(picks: number[]) {
+    if (!onPreviewLineup || rosterErrors(picks, data.players).length) return;
+    invalidate();
+    onPreviewLineup([...picks]);
+  }
   function select(id: number) {
     if (!draft || draft.ids.includes(id) || (swap === null && draft.ids.length >= 15)) return;
     if (swap !== null && !draft.ids.includes(swap)) return;
@@ -237,7 +243,8 @@ export default function MyTeamEditor({ data, store, saved, onSaved, active, edit
           <ul>{lookup.value.ids.map(id => <li key={id}>{byId.get(id) ? playerLabel(byId.get(id)!) : "Unavailable player #" + id}</li>)}</ul>
           <p>Using these picks replaces the open draft and clears its financial inputs. Your saved team stays unchanged until you choose Save team.</p>
           <div className={s.controls}><button type="button" disabled={busy} onClick={() => applyPreview(lookup.value)}>Use this squad</button>
-            <button type="button" disabled={busy} onClick={invalidate}>Cancel preview</button></div>
+            <button type="button" disabled={busy} onClick={invalidate}>Cancel preview</button>
+            {onPreviewLineup && !rosterErrors(lookup.value.ids, data.players).length && <button type="button" disabled={busy} onClick={() => previewLineup(lookup.value.ids)}>Preview published lineup</button>}</div>
         </section>}
       </form>
     </>}
@@ -269,18 +276,18 @@ export default function MyTeamEditor({ data, store, saved, onSaved, active, edit
         <p>Use your actual sale prices, not market estimates. Unentered values stay blank. Only confirmed inputs are used for real transfer budgets.</p>
         <fieldset disabled={busy} className={s.finance}>
           <div className={s.controls}>
-            <label>Bank (£m)<input inputMode="decimal" value={draft.bank} aria-invalid={Boolean(checked.fields.bank)}
+            <label>Bank (£m)<input aria-label="Bank (£m)" inputMode="decimal" value={draft.bank} aria-invalid={Boolean(checked.fields.bank)}
               aria-describedby={checked.fields.bank ? idPrefix + "-bank-error" : undefined}
               onChange={e => edit(revokeFinance({ ...draft, bank: e.target.value }))}/>
               {checked.fields.bank && <small className={s.warning} id={idPrefix + "-bank-error"}>{checked.fields.bank}</small>}</label>
-            <label>Free transfers<input inputMode="numeric" value={draft.ft} aria-invalid={Boolean(checked.fields.ft)}
+            <label>Free transfers<input aria-label="Free transfers" inputMode="numeric" value={draft.ft} aria-invalid={Boolean(checked.fields.ft)}
               aria-describedby={checked.fields.ft ? idPrefix + "-ft-error" : undefined}
               onChange={e => edit(revokeFinance({ ...draft, ft: e.target.value }))}/>
               {checked.fields.ft && <small className={s.warning} id={idPrefix + "-ft-error"}>{checked.fields.ft}</small>}</label>
           </div>
           <div className={s.sales}>
             {ids.map(id => <label key={id}>Actual sale price (£m) · {byId.get(id) ? playerLabel(byId.get(id)!) : "#" + id}
-              <input inputMode="decimal" value={draft.sales[id] ?? ""} aria-invalid={Boolean(checked.fields[id])}
+              <input aria-label={"Actual sale price (£m) · " + (byId.get(id) ? playerLabel(byId.get(id)!) : "#" + id)} inputMode="decimal" value={draft.sales[id] ?? ""} aria-invalid={Boolean(checked.fields[id])}
                 aria-describedby={checked.fields[id] ? idPrefix + "-sale-" + id : undefined}
                 onChange={e => edit(revokeFinance({ ...draft, sales: { ...draft.sales, [id]: e.target.value } }))}/>
               {checked.fields[id] && <small className={s.warning} id={idPrefix + "-sale-" + id}>{checked.fields[id]}</small>}
@@ -297,6 +304,7 @@ export default function MyTeamEditor({ data, store, saved, onSaved, active, edit
       <div className={s.controls}>
         <button type="button" className={s.primary} disabled={!store || busy} onClick={() => void save()}>Save team</button>
         <button type="button" disabled={busy} onClick={() => { invalidate(); finish("Draft canceled. Saved team unchanged."); }}>Cancel</button>
+        {onPreviewLineup && checked.errors.length === 0 && <button type="button" disabled={busy} onClick={() => previewLineup(draft.ids)}>Preview draft lineup</button>}
         {(conflicted || message.includes("Reload saved team")) &&
           <button type="button" disabled={!store || busy} onClick={() => void reloadSaved()}>Reload saved team</button>}
       </div>
