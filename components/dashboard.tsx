@@ -10,6 +10,7 @@ import ScoringTrends from "./scoring-trends";
 import OverviewRankings from "./overview-rankings";
 import WatchButton from "./watch-button";
 import Watchlist from "./watchlist";
+import MyTeamEditor from "./my-team-editor";
 import {usePersonal} from "@/lib/use-personal";
 import HiddenGems from "./hidden-gems";
 import type {GemCategory} from "@/lib/gems";
@@ -77,7 +78,7 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  <div className={"content "+tab+"-view"}>
   <div className="page-heading">
    <div className="title-line">
-    <h1 tabIndex={-1}>{tab==="overview"?"Season overview":tab==="players"?"Player explorer":tab==="projections"?"Points projections":tab==="fixtures"?"Fixture planner":"Player comparison"}</h1>
+    <h1 tabIndex={-1}>{tab==="overview"?"Season overview":tab==="players"?"Player explorer":tab==="projections"?"Points projections":tab==="fixtures"?"Fixture planner":tab==="team"?"My Team":"Player comparison"}</h1>
     {tab==="overview"&&<span className="season-tag">{seasonLabel}</span>}
    </div>
    <Deadline time={data.deadline} gw={data.nextGameweek}/>
@@ -91,6 +92,8 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  <OverviewRankings players={players} forecastGameweeks={ready?(projections?.gameweeks ?? []):[]}
   teamChances={ready?data.teamChances?.filter(c=>c.gw===data.nextGameweek):[]} gameweek={data.nextGameweek} onSelect={setDetail}/>
  <div className="overview-grid"><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
+ <MyTeamEditor key={data.season} data={data} store={personal.store} saved={personal.team} onSaved={()=>{void personal.refresh()}} active={tab==="team"&&personal.ready}/>
+ {tab==="team"&&!personal.ready&&<p role="status">Loading your squad…</p>}
  {tab==="fixtures"&&<FixturePlanner data={data}/>}
  {tab==="projections"&&<ProjectionsPanel renderWatch={watch} onToggleWatch={personal.toggle} watchedIds={personal.watchedIds} fixtureText={fixtureText} completedGameweeks={data.completedGameweeks} onPlayer={setDetail} data={projections} players={players} selected={selected}
   fixtures={data.fixtures??[]} showFinder={ready&&showFinder} adviceReady={ready} onToggleFinder={()=>{if(advice.current()==="ready")setShowFinder(!showFinder)}}

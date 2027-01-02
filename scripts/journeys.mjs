@@ -25,6 +25,7 @@ const url='http://127.0.0.1:'+port;
 const env={...process.env,FK_QA_DIR:evidence,FK_QA_URL:url,NEXT_TELEMETRY_DISABLED:'1'};
 if(!env.FK_QA_CHANNEL && process.platform==='win32'){for(const dir of [process.env.PROGRAMFILES,process.env['PROGRAMFILES(X86)'],process.env.LOCALAPPDATA].filter(Boolean))try{await access(join(dir,'Google/Chrome/Application/chrome.exe'));env.FK_QA_CHANNEL='chrome';break}catch{}}
 const scratch=await mkdtemp(join(tmpdir(),'fk-owned-next-'));
+env.FK_QA_SERVER_ROOT=scratch;
 await Promise.all(['.next','public','package.json','next.config.ts','tsconfig.json'].map(name=>cp(resolve(root,name),join(scratch,name),{recursive:true,filter:s=>!s.startsWith(resolve(root,'.next/cache'))})));
 await symlink(resolve(root,'node_modules'),join(scratch,'node_modules'),process.platform==='win32'?'junction':'dir');
 if(!live)await writeFile(join(scratch,'public/data/season.json'),JSON.stringify(season));

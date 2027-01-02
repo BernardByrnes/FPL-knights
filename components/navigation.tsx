@@ -1,13 +1,14 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowUpRight, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock3, LayoutGrid, MoreHorizontal, Search, Swords, Users, X } from "lucide-react";
+import { ArrowUpRight, CalendarDays, ChartNoAxesCombined, CircleHelp, Clock3, LayoutGrid, MoreHorizontal, Search, Shield, Swords, Users, X } from "lucide-react";
 import { money } from "@/lib/metrics";
 import { formatEAT } from "@/lib/time";
 import type { Player } from "@/lib/types";
 import { Kit, normalizeName } from "./player-context";
 
 const links = [
- { id: "overview", label: "Overview", short: "Overview", icon: LayoutGrid },
+ { id: "overview", label: "Overview", short: "Home", icon: LayoutGrid },
+ { id:"team",label:"My Team",short:"My Team",icon:Shield },
  { id: "players", label: "Player explorer", short: "Players", icon: Users },
  { id: "compare", label: "Compare players", short: "Compare", icon: Swords },
  { id: "fixtures", label: "Fixtures", short: "Fixtures", icon: CalendarDays },
@@ -66,15 +67,16 @@ export default function Navigation({ tab, go, players, onPlayer, count, updated,
   onPlayer(player);
  }
  const tabs = (mobile: boolean) => <nav className={mobile ? "mobile-nav" : "main-nav"} aria-label={mobile ? "Mobile navigation" : "Analysis"}>
-  {links.filter(n=>!mobile || n.id!=="fixtures").map(n => <button key={n.id} aria-current={tab === n.id ? "page" : undefined}
+  {links.filter(n=>!mobile || (n.id!=="fixtures"&&n.id!=="projections")).map(n => <button key={n.id} aria-current={tab === n.id ? "page" : undefined}
    className={tab === n.id ? "active" : ""} onClick={() => go(n.id)}>
    <n.icon size={17} aria-hidden/><span>{mobile ? n.short : n.label}</span>
    {n.id === "compare" && count > 0 && <b aria-hidden>{count}</b>}
   </button>)}
-  {mobile&&<Dialog.Root open={more} onOpenChange={setMore}><Dialog.Trigger aria-label="More" aria-current={tab==="fixtures"?"page":undefined} className={tab==="fixtures"?"active":""}><MoreHorizontal aria-hidden/><span>More</span></Dialog.Trigger>
+  {mobile&&<Dialog.Root open={more} onOpenChange={setMore}><Dialog.Trigger aria-label="More" aria-current={tab==="fixtures"||tab==="projections"?"page":undefined} className={tab==="fixtures"||tab==="projections"?"active":""}><MoreHorizontal aria-hidden/><span>More</span></Dialog.Trigger>
    <Dialog.Portal><Dialog.Overlay className="overlay"/><Dialog.Content className="dialog more-sheet" onCloseAutoFocus={e=>{if(chosenFromMore.current){e.preventDefault();chosenFromMore.current=false;}}}>
     <Dialog.Title>More analysis</Dialog.Title><Dialog.Description className="sr-only">Choose an analysis destination.</Dialog.Description>
     <button className="outline-button" onClick={()=>{chosenFromMore.current=true;setMore(false);go("fixtures")}}>Fixtures</button>
+    <button className="outline-button" onClick={()=>{chosenFromMore.current=true;setMore(false);go("projections")}}>Projections</button>
     <Dialog.Close className="dialog-close" aria-label="Close"><X size={20}/></Dialog.Close>
    </Dialog.Content></Dialog.Portal></Dialog.Root>}
  </nav>;

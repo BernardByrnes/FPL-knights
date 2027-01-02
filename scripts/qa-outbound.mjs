@@ -4,9 +4,9 @@ const originalFetch = globalThis.fetch;
 const dir = process.env.FK_QA_DIR;
 if (!dir) throw Error('Test-owned fixture directory required');
 import path from 'node:path';
-const {season, csv, meta} = JSON.parse(fs.readFileSync(path.join(dir,'inputs.json'),'utf8'));
-const expectedPath = 'src/static/projection/2026-27/gw'+season.nextGameweek+'.csv';
 globalThis.fetch = async (input, init) => {
+ const {season,csv,meta}=JSON.parse(fs.readFileSync(path.join(dir,'inputs.json'),'utf8'));
+ const expectedPath='src/static/projection/2026-27/gw'+season.nextGameweek+'.csv';
  const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
  let label, value, type='application/json';
  if (url.href==='https://raw.githubusercontent.com/BernardByrnes/FPL-knights/main/public/data/season.json') { label='season'; value=JSON.stringify(season); }
@@ -14,6 +14,6 @@ globalThis.fetch = async (input, init) => {
  else if (url.href==='https://raw.githubusercontent.com/sertalpbilal/fpl_optimized/'+meta[0].sha+'/'+expectedPath) { label='forecast'; value=csv;type='text/csv'; }
  else if (url.hostname==='127.0.0.1'||url.hostname==='localhost') return originalFetch(input,init);
  else throw Error('Unexpected outbound origin in controlled test');
- fs.appendFileSync(path.join(dir,'calls.ndjson'),JSON.stringify({label})+'\n');
+ fs.appendFileSync(path.join(dir,'calls.ndjson'),JSON.stringify({label,gw:season.nextGameweek})+'\n');
  return new Response(value,{headers:{'content-type':type}});
 };

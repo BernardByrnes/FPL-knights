@@ -193,7 +193,8 @@ if(mobileTablePositions[0].top!==mobileTablePositions[1].top ||
    mobileTablePositions[2].left>=mobileTablePositions[3].left)throw Error("Expected two home tables per mobile row");
 await page.locator(".category-grid").screenshot({path:"artifacts/rankings-mobile.png"});
 await page.screenshot({path:"artifacts/dashboard-mobile.png",fullPage:true});
-await page.locator(".mobile-nav").getByRole("button",{name:"Projections",exact:true}).click();
+await page.locator(".mobile-nav").getByRole("button",{name:"More",exact:true}).click();
+await page.getByRole("dialog").getByRole("button",{name:"Projections",exact:true}).click();
 await page.locator(".projection-row").first().waitFor();
 if(await page.locator(".projections-panel").evaluate(el=>el.getBoundingClientRect().top)>350)throw Error("Projection filters are too far below the header");
 await page.getByLabel("Search projections").fill("Raya");
