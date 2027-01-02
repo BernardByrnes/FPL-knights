@@ -13,6 +13,7 @@ const statuses:Record<string,string>={a:"Available",d:"Doubtful",i:"Injured",s:"
 const status=(v:string|null)=>v?(statuses[v]??v):"–";
 export default function Watchlist({data,projection,rows,store,onPlayer,onToggle,onChange,onExplore}:Props){
   const [query,setQuery]=useState(""),[message,setMessage]=useState(""),[reviewing,setReviewing]=useState(false);
+  const reviewInFlight=useRef(false);
   const byId=useMemo(()=>new Map(data.players.map(p=>[p.id,p])),[data.players]);
   const root=useRef<HTMLElement>(null),heading=useRef<HTMLHeadingElement>(null);
   const pendingFocus=useRef<{removed:number,target:number|null}|null>(null);
@@ -28,12 +29,12 @@ export default function Watchlist({data,projection,rows,store,onPlayer,onToggle,
     }catch{pendingFocus.current=null;setMessage("Removal failed. The player is still saved; retry Unwatch.");throw new Error("Removal failed");}
   }
   async function review(target:WatchRow[]){
-    if(!store||reviewing)return;
+    if(!store||reviewInFlight.current)return;
     const items=target.flatMap(row=>{const p=byId.get(row.playerId);return p?[{playerId:p.id,revision:row.revision,baseline:watchBaseline(p,data,projection)}]:[];});
-    if(!items.length)return;setReviewing(true);setMessage("");
+    if(!items.length)return;reviewInFlight.current=true;setReviewing(true);setMessage("");
     try{const result=await store.reviewWatch(items,items[0].baseline.sourceRevision);await onChange();
       setMessage("Reviewed "+result.updated+" player"+(result.updated===1?"":"s")+"."+(result.conflicts.length?" Some rows changed. Review the refreshed rows and retry.":""));
-    }catch{setMessage("Review failed. Previous baselines are unchanged; retry Mark reviewed.");}finally{setReviewing(false);}
+    }catch{setMessage("Review failed. Previous baselines are unchanged; retry Mark reviewed.");}finally{reviewInFlight.current=false;setReviewing(false);}
   }
   return <section className={s.panel} ref={root} aria-label="Watchlist"><header className={s.header}><div><small>PLAYERS / ON THIS DEVICE</small>
     <h2 tabIndex={-1} ref={heading}>Watchlist <span>{rows.length}</span></h2></div></header>
@@ -41,7 +42,7 @@ export default function Watchlist({data,projection,rows,store,onPlayer,onToggle,
     {!store&&<p className={s.warning} role="status">Saving unavailable. Your saved list hasn’t been changed.</p>}
     {rows.length===0?<div className={s.empty}><p>No watched players yet. Star a player to follow their price, news and projections.</p><button className={s.action} onClick={onExplore}>Open Explorer</button></div>:<>
       <div className={s.controls}><label>Filter watchlist<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Name or club"/></label>
-        <button className={s.action} disabled={!store||reviewing||!filtered.some(r=>byId.has(r.playerId))} onClick={()=>review(filtered)}>Mark reviewed ({filtered.filter(r=>byId.has(r.playerId)).length} shown)</button></div>
+        <button className={s.action} disabled={!store||!filtered.some(r=>byId.has(r.playerId))} aria-disabled={reviewing||!store||!filtered.some(r=>byId.has(r.playerId))} onClick={()=>review(filtered)}>Mark reviewed ({filtered.filter(r=>byId.has(r.playerId)).length} shown)</button></div>
       {filtered.length===0&&<p className={s.hint}>No matches. Clear the filter to see your saved players.</p>}
       <ul className={s.rows}>{filtered.map(row=>{const p=byId.get(row.playerId);
         if(!p)return <li key={row.playerId} className={s.card}><strong>Unavailable player #{row.playerId}</strong><p>Not in this season’s current data. No replacement was selected.</p>
@@ -60,7 +61,7 @@ export default function Watchlist({data,projection,rows,store,onPlayer,onToggle,
           <dl className={s.stats}>{fields.map(([label,value,change])=><div key={label}><dt>{label}</dt><dd>{value} <small>{change}</small></dd></div>)}</dl>
           <p className={s.detail}><b>News:</b> {d.news?(d.news[0]||"No news")+" → "+(d.news[1]||"No news"):(cur.news||"No news")}{cur.chanceNext!==null&&" · Chance next GW "+cur.chanceNext+"%"}</p>
           <p className={s.detail}><b>Next fixtures:</b> {d.fixtures?(d.fixtures[0].join("; ")||"–")+" → "+(d.fixtures[1].join("; ")||"–"):(cur.nextFixtures.join("; ")||"–")}</p>
-          <button type="button" className={s.action} disabled={!store||reviewing} onClick={()=>review([row])} aria-label={"Mark "+p.name+" reviewed"}>Mark reviewed</button>
+          <button type="button" className={s.action} disabled={!store} aria-disabled={!store||reviewing} onClick={()=>review([row])} aria-label={"Mark "+p.name+" reviewed"}>Mark reviewed</button>
         </li>;})}</ul></>}
     <p role="status" aria-live="polite" className={s.feedback}>{message}</p>
   </section>;

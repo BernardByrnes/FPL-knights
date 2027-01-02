@@ -23,7 +23,8 @@ export class LookupSession {
   private aborter: AbortController | null = null;
   lastBasis: "deadline" | "latest-checked" | null = null;
   lastThroughGW: number | null = null;
-  constructor(private readonly fetcher: typeof fetch = fetch) {}
+  // Native Window.fetch expects its global receiver; a class method call binds to this session.
+  constructor(private readonly fetcher: typeof fetch = (input, init) => globalThis.fetch(input, init)) {}
   get pending() { return this.aborter !== null; }
   invalidate() { ++this.seq; this.aborter?.abort(); this.aborter = null; this.lastBasis=null; this.lastThroughGW=null; }
   async request(entryId: string, initial: LookupContext, now: () => LookupContext = () => initial): Promise<LookupPreview|null> {

@@ -74,6 +74,31 @@ try {
     await request;
   };
 
+  // Keep native Window.fetch intact on this distinct page. A custom fetch wrapper would hide
+  // an illegal receiver caused by storing native fetch as a method on LookupSession.
+  const native = await context.newPage();
+  let nativePosts = 0;
+  await native.route("**/api/team-lookup", async route => {
+    assert.equal(route.request().method(), "POST");
+    assert.deepEqual(route.request().postDataJSON(), { entryId: "1000000020" });
+    nativePosts++;
+    await route.fulfill({ status: 200, json: { season: "2026-2027", gw: 19, ids: ordinary } });
+  });
+  await native.goto(pageUrl);
+  await expect(native.locator("[data-qa-ready=yes]")).toBeVisible();
+  const nativeLookup = await native.evaluate(async () => {
+    const { LookupSession } = await import("/lib/team.ts");
+    return new LookupSession().request("1000000020", { season: "2026-2027", targetGW: 20, draftRevision: 0 });
+  });
+  assert.deepEqual(nativeLookup, { season: "2026-2027", gw: 19, ids: ordinary });
+  await native.getByRole("button", { name: "Build squad", exact: true }).click();
+  await native.getByLabel("Team ID", { exact: true }).fill("1000000020");
+  await native.getByRole("button", { name: "Look up team", exact: true }).click();
+  await expect(native.getByRole("region", { name: "Published squad preview" })).toContainText("GW19");
+  assert.equal(nativePosts, 2);
+  await native.close();
+  console.log("Scoped A14/A15: native Window.fetch works directly and during actual editor preview");
+
   await navigate();
   await action("Watchlist tab").click();
   const fixtureStars = page.getByRole("group", { name: "Fixture watch actions" });
@@ -100,8 +125,16 @@ try {
   await action("Refresh feed").click();
   await expect(watch2).toContainText("+1.5 pp");
   await page.getByRole("textbox", { name: "Filter watchlist" }).fill("C0");
-  await action("Mark reviewed (1 shown)").click();
+  const review = action("Mark reviewed (1 shown)");
+  await page.evaluate(() => { window.__abortOnce = "watch"; });
+  await review.focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText(/Review failed. Previous baselines are unchanged/)).toBeVisible();
+  await expect(review).toBeFocused();
+  await expect(watch1).toContainText("+1.5 pp");
+  await page.keyboard.press("Space");
   await expect(watch1).not.toContainText("+1.5 pp");
+  await expect(review).toBeFocused();
   await page.getByRole("textbox", { name: "Filter watchlist" }).fill("");
   await expect(watch2).toContainText("+1.5 pp");
   await action("Advance GW").click();
