@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import ts from "typescript";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
@@ -33,15 +33,28 @@ const modules=new Set(["/lib/planning","/lib/planning-lineup","/lib/planning-job
 const cache=new Map(),requests=new Map();
 let listen=false,browser,browserHost,memoryTimer,stallWasm=false,wasmServed=0;
 const memory=[];
-function rssTree(pid,seen=new Set()){
-  if(!Number.isInteger(pid)||pid<1||seen.has(pid))return 0;
-  seen.add(pid);
+function rssTree(rootPid){
+  if(!Number.isInteger(rootPid)||rootPid<1)return 0;
+  // The sandbox's /proc does not expose task/children. Use pid/ppid only,
+  // never inspect unrelated process arguments or record their identities.
+  const children=new Map(), rss=new Map();
   try{
-    const info=readFileSync("/proc/"+pid+"/status","utf8");
-    const children=readFileSync("/proc/"+pid+"/task/"+pid+"/children","utf8").trim().split(/\s+/).map(Number);
-    return (Number(info.match(/^VmRSS:\s+(\d+)/m)?.[1]??0)*1024)
-      + children.reduce((n,child)=>n+rssTree(child,seen),0);
+    for(const dir of readdirSync("/proc").filter(v=>/^\d+$/.test(v))){
+      try{
+        const info=readFileSync("/proc/"+dir+"/status","utf8"),pid=Number(dir);
+        const parent=Number(info.match(/^PPid:\s+(\d+)/m)?.[1]??0);
+        const group=children.get(parent)??[];
+        group.push(pid);children.set(parent,group);
+        rss.set(pid,Number(info.match(/^VmRSS:\s+(\d+)/m)?.[1]??0)*1024);
+      }catch{}
+    }
   }catch{return 0;}
+  const seen=new Set(),stack=[rootPid];let total=0;
+  while(stack.length){
+    const pid=stack.pop();if(seen.has(pid))continue;seen.add(pid);
+    total+=rss.get(pid)??0;stack.push(...(children.get(pid)??[]));
+  }
+  return total;
 }
 function scalar(path){try{return readFileSync(path,"utf8").trim()}catch{return null}}
 const server=createServer(async(req,res)=>{

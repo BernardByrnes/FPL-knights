@@ -83,6 +83,7 @@ async function saveManual(page,input) {
 async function lookupPreview(page) {
   await toMyTeam(page,"Squad");
   const build = b(page,"Build squad"), edit = b(page,"Edit team");
+  await visible(build.or(edit));
   if (await build.count()) await build.click();
   else await edit.click();
   await page.getByLabel("Team ID",{exact:true}).fill("12345");
@@ -209,8 +210,7 @@ async function checkTransfers(page,context,url,input,evidence) {
   assert.equal(await rec.locator("[data-out][data-in]").getAttribute("data-in"),"16");
   await rec.getByRole("button",{name:"Compare Planner 15 and Planner 16",exact:true}).click();
   assert.deepEqual(await page.locator(".selection-grid .selection:not(.vacant) > b").allTextContents(),["Planner 15","Planner 16"]);
-  const back = b(page,"Back to transfers");
-  if (await back.count()) await back.click(); else await toMyTeam(page,"Transfers");
+  await b(page,"Back to transfer plan").click();
   await visible(rec);
   await b(rec,"Preview lineup").click();
   const preview = region(page,"Transfer lineup preview");

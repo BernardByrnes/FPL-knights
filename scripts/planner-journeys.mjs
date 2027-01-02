@@ -80,6 +80,10 @@ for (const variant of selectedCases) {
     }
     assert.ok(ready,"Production server never reached 200");
     await checkPlannerJourneys({url,evidence,input});
+    if (variant === "normal" && process.env.FK_PLANNER_TRACKING === "1") {
+      const {checkTrackedApp} = await import("./qa-journeys-extra.mjs");
+      await checkTrackedApp({url,evidence,input});
+    }
     const labels = (await readFile(join(evidence,"calls.ndjson"),"utf8")).trim().split("\n").map(line => JSON.parse(line).label);
     for (const label of ["season","metadata","forecast"]) assert.ok(labels.includes(label),"Missing observed feed request "+label);
     assert.ok(providerRequests.length > 0, "Production team route did not reach the owned provider");
