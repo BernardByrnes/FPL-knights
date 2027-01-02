@@ -3,12 +3,15 @@ import { Search } from "lucide-react";
 import { projectionTotal } from "@/lib/projections";
 import { money, number } from "@/lib/metrics";
 import type { Fixture, Player, ProjectionView } from "@/lib/types";
-import { PlayerFlags, fixtureLabel, Kit, normalizeName } from "./player-context";
+import { PlayerFlags, Kit, normalizeName } from "./player-context";
+import { PickEvidence, knownOpponent, type PlayerActions, type FixtureText } from "./pick-evidence";
+import { finderRanks } from "@/lib/finder-rank";
+import styles from "./pick-evidence.module.css";
 
-export default function TransferFinder({ players, data, fixtures, onCompare }: {
+export default function TransferFinder({ players, data, fixtures, onCompare, completedGameweeks=[], onPlayer, onToggleWatch, watchedIds, fixtureText }: Omit<PlayerActions,'onCompare'> & {
  players: Player[];
  data: ProjectionView;
- fixtures: Fixture[];
+ fixtures: Fixture[]; completedGameweeks?:number[]; fixtureText?:FixtureText;
  onCompare: (outgoing: Player, incoming: Player) => void;
 }) {
  const [query, setQuery] = useState("");
@@ -16,25 +19,19 @@ export default function TransferFinder({ players, data, fixtures, onCompare }: {
  const [budget, setBudget] = useState("");
  const [horizon, setHorizon] = useState(Math.min(5, data.gameweeks.length));
  const [differentials, setDifferentials] = useState(false);
- const weeks = data.gameweeks.slice(0, horizon);
+ const length = Math.min(horizon,data.gameweeks.length);
+ const weeks = data.gameweeks.slice(0, length);
  const rows = new Map(data.rows.map(row => [row.id, row]));
  const outgoing = players.find(player => player.id === outgoingId);
- const baseline = projectionTotal(outgoing && rows.get(outgoing.id), weeks, "points");
+
  const shortlist = query.trim() && !outgoing ? players.filter(player =>
   normalizeName(`${player.name} ${player.fullName}`).includes(normalizeName(query))
  ).slice(0, 6) : [];
- const maxPrice = Number(budget);
- const replacements = outgoing && baseline != null && budget.trim() && maxPrice > 0 ? players.flatMap(player => {
-  if (player.id === outgoing.id || player.position !== outgoing.position || player.price == null ||
-      player.price > maxPrice || ["i", "u", "s", "n"].includes(player.status ?? "") ||
-      (differentials && (player.ownership == null || player.ownership >= 10))) return [];
-  const points = projectionTotal(rows.get(player.id), weeks, "points");
-  return points == null ? [] : [{ player, points }];
- }).sort((a, b) => b.points - a.points || a.player.price! - b.player.price! || a.player.id - b.player.id).slice(0, 5) : [];
+ const { baseline, replacements, hold: favourHold } = finderRanks(players,data,outgoing,budget.trim()?Number(budget):0,weeks,differentials);
 
  function renderResult(player: Player, points: number | null, hold = false) {
   const minutes = projectionTotal(rows.get(player.id), weeks, "minutes");
-  const gain = points != null && baseline != null ? Number((points - baseline).toFixed(2)) : null;
+  const gain = points != null && baseline != null ? points - baseline : null;
   const priceDifference = !hold && player.price != null && outgoing?.price != null
    ? Number((player.price - outgoing.price).toFixed(1)) : null;
   return <li className="transfer-result" key={player.id}>
@@ -46,13 +43,16 @@ export default function TransferFinder({ players, data, fixtures, onCompare }: {
    </span></span>
    <span className="transfer-numbers"><strong>{number(points, 2)} xPts</strong><small>{number(minutes, 0)} expected min</small>
     {!hold && gain != null && <b className={gain > 0 ? "gain-positive" : gain < 0 ? "gain-negative" : ""}>
-     {gain > 0 ? "+" : ""}{number(gain, 2)} xPts vs hold
+     {gain !== 0 && Math.abs(gain)<0.005 ? (gain>0?"+":"−")+"<0.01" : (gain>0?"+":"")+number(gain,2)} gross xPts vs hold
     </b>}
    </span>
    {fixtures.length > 0 && <span className="transfer-fixtures">{weeks.map(gw =>
-    <small key={gw}>GW{gw} {fixtureLabel(fixtures, player.team, gw)}</small>
+    <small key={gw}>GW{gw} {knownOpponent(fixtures, player.team, gw, fixtureText)}</small>
    )}</span>}
    {!hold && outgoing && <button className="outline-button" onClick={() => onCompare(outgoing, player)}>Compare</button>}
+   <PickEvidence player={player} completed={completedGameweeks} fixtures={fixtures} weeks={weeks} fixtureText={fixtureText} points={points} minutes={minutes}
+     context={hold?"Holding keeps the existing player as the baseline.":number(points,2)+" xPts against "+number(baseline,2)+" for "+(outgoing?.name??"the current player")+
+       ". This is a gross comparison; hit costs and free transfers require My Team."} actions={{onPlayer,onToggleWatch,watchedIds}}/>
   </li>;
  }
 
@@ -66,7 +66,7 @@ export default function TransferFinder({ players, data, fixtures, onCompare }: {
     value={query} onChange={event => setQuery(event.target.value)} placeholder="Search for a player to replace"/></label>}
    <label className="projection-price">Max budget (£m)<input type="number" min="3" max="25" step="0.1"
     value={budget} onChange={event => setBudget(event.target.value)}/></label>
-   <label className="transfer-window">Forecast window<select value={horizon} onChange={event => setHorizon(Number(event.target.value))}>
+   <label className="transfer-window">Forecast window<select value={length} onChange={event => setHorizon(Number(event.target.value))}>
     {[...new Set([1, 3, 5].map(length => Math.min(length, data.gameweeks.length)))].map(length =>
      <option key={length} value={length}>{length} {length === 1 ? "gameweek" : "gameweeks"}</option>)}
    </select></label>
@@ -81,6 +81,7 @@ export default function TransferFinder({ players, data, fixtures, onCompare }: {
   </div>}
   {!outgoing && query.trim() && !shortlist.length && <p className="muted">No players match this search.</p>}
   {outgoing && <>
+   {favourHold&&<p className={styles.hold} role="status">Favour holding {outgoing.name}: no qualifying alternative has more projected points over this window.</p>}
    <ul className="transfer-results">{renderResult(outgoing, baseline, true)}
     {replacements.map(({ player, points }) => renderResult(player, points))}
    </ul>

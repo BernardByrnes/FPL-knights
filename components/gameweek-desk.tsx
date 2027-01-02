@@ -4,7 +4,10 @@ import type { Fixture, Player, ProjectionView } from "@/lib/types";
 import type { Squad, SquadPick } from "@/lib/squad";
 import { formatEAT } from "@/lib/time";
 import { money, number } from "@/lib/metrics";
-import { fixtureLabel, Kit } from "./player-context";
+import { Kit, PlayerFlags } from "./player-context";
+import { nextCaptains } from "@/lib/captains";
+import { PickEvidence, knownOpponent, type PlayerActions, type FixtureText } from "./pick-evidence";
+import styles from "./pick-evidence.module.css";
 
 const pitchPositions = ["Goalkeeper", "Defender", "Midfielder", "Forward"];
 
@@ -20,17 +23,19 @@ function PitchMarkings() {
  </svg>;
 }
 
-export default function GameweekDesk({ squad, projection, players, nextGameweek, fixtures, onPlayer, onPlan, onForecast }: {
+export default function GameweekDesk({ squad, projection, players, nextGameweek, fixtures, onPlayer, onPlan, onForecast, completedGameweeks=[], onCompare, onToggleWatch, watchedIds, canCompare, fixtureText }: PlayerActions & {
  squad: Squad | null;
  projection: ProjectionView | null;
  players: Player[];
  nextGameweek: number | null;
  fixtures: Fixture[];
  onPlayer: (player: Player) => void;
+ completedGameweeks?: number[]; fixtureText?:FixtureText;
  onPlan: () => void;
  onForecast: () => void;
 }) {
  const [list, setList] = useState(false);
+ const [differentials,setDifferentials] = useState(false);
  const byId = new Map(players.map(player => [player.id, player]));
  const starters = squad?.picks.filter(pick => pick.starter) ?? [];
  const bench = (squad?.picks.filter(pick => !pick.starter) ?? []).sort((a, b) => {
@@ -40,11 +45,7 @@ export default function GameweekDesk({ squad, projection, players, nextGameweek,
  const rows = pitchPositions.map(position => starters.filter(pick => byId.get(pick.id)?.position === position));
  const captain = starters.find(pick => pick.captain);
  const vice = starters.filter(pick => pick !== captain).sort((a, b) => b.points - a.points)[0];
- const leaders = nextGameweek && projection ? projection.rows.flatMap(row => {
-  const player = byId.get(row.id);
-  const points = row.weeks[nextGameweek]?.points;
-  return player && points != null && Number.isFinite(points) ? [{ player, points }] : [];
- }).sort((a,b)=>b.points-a.points || a.player.id-b.player.id).slice(0,5) : [];
+ const leaders = nextCaptains(players,projection,nextGameweek,differentials);
 
  function renderPick(pick: SquadPick) {
   const player = byId.get(pick.id);
@@ -56,7 +57,7 @@ export default function GameweekDesk({ squad, projection, players, nextGameweek,
    <span className="nameplate">
     <strong title={player.name}>{player.name}</strong>
     <span className="list-meta">{player.team} · {money(player.price)}</span>
-    {list && pick.starter && nextGameweek && <span className="list-opponent">{fixtureLabel(fixtures, player.team, nextGameweek)}</span>}
+    {list && pick.starter && nextGameweek && <span className="list-opponent">{knownOpponent(fixtures, player.team, nextGameweek,fixtureText)}</span>}
     <b>{number(pick.points, 2)}<span> xPts</span></b>
    </span>
   </button>;
@@ -104,17 +105,22 @@ export default function GameweekDesk({ squad, projection, players, nextGameweek,
    </section>
    <section className="panel captain-picks" aria-label="Captain picks">
     <header><Crown size={21}/><h2>Captain picks</h2>{nextGameweek && <small>GW{nextGameweek}</small>}</header>
+    {projection&&nextGameweek&&<label className={styles.captainFilter}><input type="checkbox" checked={differentials} onChange={e=>setDifferentials(e.target.checked)}/> Differential picks only (under 10%)</label>}
     {leaders.length ? <>
      <div className="pick-columns"><span>Player</span><span>Fixture</span><span>xPts</span></div>
-     <ol>{leaders.map(({player, points},i)=><li key={player.id}>
+     <ol style={{gridAutoRows:"auto"}}>{leaders.map(({player, points, minutes},i)=><li key={player.id} style={{flexDirection:"column"}}>
       <button onClick={()=>onPlayer(player)}>
        <span className="pick-rank">{i+1}</span><Kit player={player}/>
-       <span className="pick-name"><strong>{player.name}</strong><small>{player.team} · {money(player.price)}</small></span>
-       <span className="opponent">{nextGameweek && fixtureLabel(fixtures,player.team,nextGameweek)}</span>
+       <span className="pick-name"><strong>{player.name}</strong><small>{player.team} · {money(player.price)}</small>
+       <span className={styles.captainTag}>{i===0?"Best projected":"Alternative"}{player.ownership!=null && player.ownership<10?" · Differential":""}</span></span>
+       <span className="opponent">{nextGameweek && knownOpponent(fixtures,player.team,nextGameweek,fixtureText)}</span>
        <b>{number(points,2)}</b>
       </button>
+      <div className={styles.captainInfo}><PlayerFlags player={player}/><PickEvidence player={player} completed={completedGameweeks} fixtures={fixtures} weeks={nextGameweek?[nextGameweek]:[]}
+        fixtureText={fixtureText} context={"Rank "+(i+1)+" by next-GW xPts before doubling. Ties use higher xMins then lower player ID."}
+        points={points} minutes={minutes} actions={{onPlayer,onCompare,onToggleWatch,watchedIds,canCompare}}/></div>
      </li>)}</ol>
-    </> : <p className="muted">No player forecasts are available for the next gameweek.</p>}
+    </> : <p className="muted">No eligible captain candidates match the current forecast and ownership filter.</p>}
     <button className="all-projections" onClick={onForecast}>View all projections <ArrowRight size={16}/></button>
    </section>
   </aside>
