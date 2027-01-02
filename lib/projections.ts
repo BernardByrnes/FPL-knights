@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import {windowGws} from './advice';
+import {windowGws} from './advice.ts';
 import type { ProjectionRow } from "./types";
 export function parseProjections(csv:string,start:number):{gameweeks:number[];rows:ProjectionRow[]}{
  const parsed=Papa.parse<Record<string,string>>(csv,{header:true,skipEmptyLines:true,transformHeader:h=>h.trim()});

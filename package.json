@@ -11,7 +11,9 @@
     "test": "vitest run",
     "ingest": "node scripts/ingest.mjs",
     "test:journeys": "node scripts/journeys.mjs",
-    "pretypecheck": "next typegen"
+    "pretypecheck": "next typegen",
+    "history:capture": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/history.mjs capture",
+    "history:score": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/history.mjs score"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.0",
