@@ -11,7 +11,7 @@ import { checkPlannerJourneys } from "./planner-browser.mjs";
 
 const root = process.cwd();
 const guide = process.env.FK_PLANNER_GUIDE;
-if (!guide) throw Error("Set FK_PLANNER_GUIDE to the verified handoff package directory.");
+
 const evidenceRoot = process.env.FK_QA_DIR ? resolve(process.env.FK_QA_DIR) : await mkdtemp(join(tmpdir(), "fk-planner-evidence-"));
 await mkdir(evidenceRoot, {recursive:true});
 const now = Date.now(), delay = ms => new Promise(r => setTimeout(r,ms));
@@ -20,6 +20,7 @@ const bind = server => new Promise((ok, fail) => {
   server.once("error",fail); server.listen(0,"127.0.0.1",() => ok(server.address().port));
 });
 const close = server => new Promise((ok,fail) => server.close(error => error ? fail(error) : ok()));
+const failures = [];
 for (const variant of selectedCases) {
   assert.ok(["normal","missing","injury"].includes(variant),"Unexpected planner fixture variant");
   const evidence = join(evidenceRoot, variant);
@@ -28,7 +29,7 @@ for (const variant of selectedCases) {
   const bytes = JSON.stringify(input);
   await writeFile(join(evidence,"inputs.json"),bytes);
   await writeFile(join(evidence,"fixture.json"),JSON.stringify({sha256:createHash("sha256").update(bytes).digest("hex"),
-    variant, target:input.target, count:input.season.players.length}));
+    variant, target:input.target, count:input.season.players.length, fixtureSource:input.fixtureSource}));
   const providerRequests = [];
   const provider = createServer(async (req,res) => {
     try {
@@ -62,7 +63,9 @@ for (const variant of selectedCases) {
     await Promise.all([".next","public","package.json","next.config.ts","tsconfig.json"].map(name =>
       cp(resolve(root,name),join(scratch,name),{recursive:true,filter:src => !src.startsWith(resolve(root,".next/cache"))})));
     await symlink(resolve(root,"node_modules"),join(scratch,"node_modules"),process.platform === "win32" ? "junction" : "dir");
-    await writeFile(join(scratch,"public/data/season.json"),JSON.stringify(input.season));
+    const seasonPath=join(scratch,"public/data/season.json");
+    const updateSeason=season => writeFile(seasonPath,JSON.stringify(season));
+    await updateSeason(input.season);
     const env = {...process.env, NEXT_TELEMETRY_DISABLED:"1", FK_QA_DIR:evidence, FK_QA_URL:url,
       FK_TEAM_PROVIDER_ENABLED:"1", FK_TEAM_PROVIDER_ORIGIN:"https://qa-only.fpl-provider.invalid",
       FK_PLANNER_PROVIDER_TARGET:"http://127.0.0.1:" + providerPort};
@@ -79,7 +82,7 @@ for (const variant of selectedCases) {
       await delay(250);
     }
     assert.ok(ready,"Production server never reached 200");
-    await checkPlannerJourneys({url,evidence,input});
+    await checkPlannerJourneys({url,evidence,input,updateSeason});
     if (variant === "normal" && process.env.FK_PLANNER_TRACKING === "1") {
       const {checkTrackedApp} = await import("./qa-journeys-extra.mjs");
       await checkTrackedApp({url,evidence,input});
@@ -89,6 +92,9 @@ for (const variant of selectedCases) {
     assert.ok(providerRequests.length > 0, "Production team route did not reach the owned provider");
     await writeFile(join(evidence,"provider-adapter.json"),JSON.stringify(providerRequests,null,2));
     console.log(variant + ": controlled production Next planner journeys passed");
+  } catch (error) {
+    failures.push(error);
+    console.error(variant + ": " + String(error?.stack ?? error));
   } finally {
     server?.kill();
     if (exited) {
@@ -105,3 +111,5 @@ for (const variant of selectedCases) {
     }
   }
 }
+
+if (failures.length) throw new AggregateError(failures,"Planner production journeys failed.");

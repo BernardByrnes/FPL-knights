@@ -61,7 +61,9 @@ async function setFinance(page,input,bank) {
   await page.getByLabel("Free transfers",{exact:true}).fill("0");
   for (const id of input.ids)
     await page.getByLabel("Actual sale price (£m) · " + label(player(input,id)),{exact:true}).fill("5.0");
-  await b(page,"Confirm finances for GW37").click();
+  const confirm = b(page,"Confirm finances for GW37");
+  if (!(await confirm.isDisabled())) await confirm.click();
+  await visible(page.getByText(/^Financial inputs confirmed for GW37/));
 }
 async function saveManual(page,input) {
   await toMyTeam(page,"Squad");
@@ -95,7 +97,7 @@ async function lookupPreview(page) {
 }
 
 function trackNetwork(page,url) {
-  const origin = new URL(url).origin, audit = {requests:[], errors:[], failures:[], wasm:[], workers:[]};
+  const origin = new URL(url).origin, audit = {requests:[], errors:[], failures:[], wasm:[], moduleAssets:[], workers:[]};
   page.on("request",r => {
     const target = new URL(r.url()), method = r.method();
     if (target.protocol === "data:" || target.protocol === "blob:") return;
@@ -110,8 +112,9 @@ function trackNetwork(page,url) {
     } else if (method !== "GET" && method !== "HEAD") audit.failures.push("Unexpected method "+method);
   });
   page.on("response",r => {
-    if (new URL(r.url()).pathname.endsWith("/highs.wasm"))
-      audit.wasm.push({status:r.status(),type:r.headers()["content-type"],sameOrigin:new URL(r.url()).origin === origin});
+    const asset=new URL(r.url()), descriptor={path:asset.pathname,status:r.status(),type:r.headers()["content-type"],sameOrigin:asset.origin === origin};
+    if (asset.pathname.endsWith("/highs.wasm")) audit.wasm.push(descriptor);
+    if (asset.pathname.startsWith("/vendor/highs-1.16.0/planner/")) audit.moduleAssets.push(descriptor);
   });
   page.on("worker",worker => audit.workers.push(worker.url()));
   page.on("pageerror",e => audit.errors.push(e.message));
@@ -119,19 +122,20 @@ function trackNetwork(page,url) {
 }
 async function supervise(page) {
   await page.addInitScript(() => {
-    const control = {fault:"",held:null,started:0,terminated:0,seen:0,kinds:[],modules:0};
+    const control = {fault:"",held:null,started:0,terminated:0,seen:0,kinds:[],modules:0,csp:[]};
     window.fkPlannerQA = control;
+    document.addEventListener("securitypolicyviolation",e => control.csp.push(e.violatedDirective));
     const Real = window.Worker;
     window.Worker = class extends Real {
       constructor(url, options) {
         super(url, options);
-        this.planner = options?.type === "module" && options?.name === "FPL Knights planner";
-        if (this.planner) control.modules++;
+        this.moduleWorker = options?.type === "module";
+        this.planner = false;
       }
       set onmessage(callback) {
-        if (!callback || !this.planner) {super.onmessage=callback;return;}
+        if (!callback) {super.onmessage=callback;return;}
         super.onmessage = event => {
-          if (control.fault === "late") {
+          if (this.planner && control.fault === "late") {
             control.fault = "";
             control.held = () => callback.call(this,event);
             control.seen++;
@@ -140,6 +144,11 @@ async function supervise(page) {
       }
       get onmessage() {return super.onmessage;}
       postMessage(value,transfer) {
+        if (!this.planner && ["transfer","strategy"].includes(value?.job?.kind) &&
+          typeof value.fingerprint === "string" && Number.isInteger(value.generation)) {
+          this.planner=true;
+          if(this.moduleWorker) control.modules++;
+        }
         if (this.planner) {
           control.started++;
           control.kinds.push(value.job.kind);
@@ -293,6 +302,12 @@ async function checkOptimiser(page, input, evidence, audit) {
   await visible(b(result,"Plan 2"));
   const second = new Set(await ids(result.locator("[data-player-id]")));
   assert.equal(first.size,15);assert.equal(second.size,15);assert.ok([...first].some(id => !second.has(id)));
+  await budget.fill("75.0");
+  await b(panel,"Generate plan").click();
+  await score(140);
+  await b(panel,"Generate alternative").click();
+  await visible(panel.getByText(/No further distinct roster/));
+  await score(140);
   await budget.fill("74.9");
   await b(panel,"Generate plan").click();
   await visible(panel.getByText(/No feasible roster/));
@@ -318,12 +333,21 @@ async function checkOptimiser(page, input, evidence, audit) {
   await search.fill("Planner 15");
   await opt("Lock",player(input,15)).click();
   await panel.getByLabel(/^Formation/).selectOption("4-4-2");
+  await panel.getByLabel("Exclude doubtful",{exact:true}).check();
+  await panel.getByLabel("Minimum average xMins",{exact:true}).fill("90");
+  await search.fill("Planner 16");
+  await opt("Exclude",player(input,16)).click();
   await b(panel,"Generate plan").click();
   await visible(result);
   assert.ok((await ids(result.locator("[data-player-id]"))).includes(15));
+  assert.ok(!(await ids(result.locator("[data-player-id]"))).includes(16));
   await isVisible(result,"4-4-2");
+  await opt("Exclude",player(input,16)).click();
+  await search.fill("Planner 15");
   await opt("Lock",player(input,15)).click();
   await panel.getByLabel(/^Formation/).selectOption("auto");
+  await panel.getByLabel("Exclude doubtful",{exact:true}).uncheck();
+  await panel.getByLabel("Minimum average xMins",{exact:true}).fill("0");
   await b(panel,"Best XI").click();
   await b(panel,"Generate plan").click();
   await score(80);
@@ -363,13 +387,22 @@ async function checkOptimiser(page, input, evidence, audit) {
   await score(146);
   assert.ok(audit.wasm.some(x => x.status === 200 && x.sameOrigin && x.type?.includes("application/wasm")),
     "No successful same-origin WASM response was observed");
-  const controller = await page.evaluate(() => ({modules:window.fkPlannerQA.modules,terminated:window.fkPlannerQA.terminated}));
-  assert.ok(controller.modules >= 10 && controller.modules === controller.terminated, "Active module workers leaked");
+  const controller = await page.evaluate(() => ({modules:window.fkPlannerQA.modules,terminated:window.fkPlannerQA.terminated,
+    started:window.fkPlannerQA.started,csp:window.fkPlannerQA.csp}));
+  audit.moduleLifecycle=controller;
+  assert.deepEqual(controller.csp,[],"Native worker violated the production CSP");
+  assert.ok(controller.started >= 10,"Expected real native jobs: " + JSON.stringify(controller));
+  assert.equal(controller.started,controller.modules,"Optimiser did not start native module workers: " + JSON.stringify(controller));
+  assert.equal(controller.started,controller.terminated,"Active module workers leaked: " + JSON.stringify(controller));
+  assert.ok(audit.workers.some(w => new URL(w).pathname === "/vendor/highs-1.16.0/planner/workers/planner.worker.mjs"),
+    "Native same-origin planner entry was not loaded.");
+  const modules = new Set(audit.moduleAssets.filter(r => r.sameOrigin && r.status === 200 && /javascript/.test(r.type ?? "")).map(r => r.path));
+  assert.equal(modules.size,5,"Not every native module was served successfully with JavaScript MIME");
   await page.reload({waitUntil:"domcontentloaded"});
   assert.deepEqual(await readTeam(page),saved);
   assert.equal(await optResult(page).count(),0,"Transient strategy restored after reload");
 }
-export async function checkPlannerJourneys({url,evidence,input}) {
+export async function checkPlannerJourneys({url,evidence,input,updateSeason}) {
   const browser = await chromium.launch({headless:true, executablePath:process.env.FK_QA_BROWSER||undefined,
     channel:process.env.FK_QA_CHANNEL||undefined});
   const context = await browser.newContext({viewport:{width:1440,height:1000}});
@@ -377,6 +410,8 @@ export async function checkPlannerJourneys({url,evidence,input}) {
   page.setDefaultTimeout(9000);
   await supervise(page);
   const audit = trackNetwork(page,url), assertions = [];
+  const now = new Date(input.season.updatedAt).getTime()+3_600_000;
+  if(input.variant === "normal") await page.clock.install({time:now});
   try {
     await next(page,url);
     if (input.variant !== "normal") {
@@ -388,29 +423,70 @@ export async function checkPlannerJourneys({url,evidence,input}) {
       await page.screenshot({path:join(evidence,"A17-"+input.variant+".png")});
       assertions.push("A17." + input.variant + "-no-stale-lineup");
     } else {
-      const beforeHome = await page.locator(".squad-panel .squad-totals").innerText();
-      await saveManual(page,input);
-      await checkLineup(page,evidence);
-      assertions.push("A17.manual-save-pitch-list-bench-formation-and-five-viewports");
-      await nav(page,"Overview");
-      assert.equal(await page.locator(".squad-panel .squad-totals").innerText(),beforeHome);
-      await lookupPreview(page);
-      await lineup(page).getByLabel(/^Lineup gameweek/).selectOption("37");
-      await isVisible(lineup(page),"71.00 xPts");
-      assert.deepEqual((await readTeam(page)).ids,restoreIds);
-      assertions.push("A17.authorized-unsaved-preview-and-unchanged-home");
-      await page.clock.install({time:new Date(input.season.deadline).getTime()-30_000});
-      await page.clock.setSystemTime(new Date(new Date(input.season.deadline).getTime()+500));
-      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-      await visible(lineup(page).getByText(/A current forecast is unavailable/));
-      assert.equal(await getXI(lineup(page)).count(),0);
-      await page.clock.setSystemTime(new Date(input.season.updatedAt).getTime()+3_600_000);
-      await page.reload({waitUntil:"domcontentloaded"});
-      assertions.push("A17.deadline-refresh-invalidates-active-preview");
-      await checkTransfers(page,context,url,input,evidence);
-      assertions.push("A19.exact-transfer-pair-scores-compare-preview-private-reload-late-bank-crash-retry");
-      await checkOptimiser(page,input,evidence,audit);
-      assertions.push("A21.real-module-worker-local-WASM-controls-optimality-distinct-alternative-infeasible-late-cancel-error-exit");
+      const problems = [];
+      async function check(name, action) {
+        try { await action(); }
+        catch (error) {
+          problems.push(error);
+          await writeFile(join(evidence,name+"-failure.txt"),String(error?.stack ?? error));
+          await writeFile(join(evidence,name+"-failure-aria.txt"),await page.locator("body").ariaSnapshot().catch(() => "unavailable"));
+          await page.screenshot({path:join(evidence,name+"-failure.png")}).catch(() => {});
+        }
+      }
+      await check("A17",async () => {
+        const beforeHome = await page.locator(".squad-panel .squad-totals").innerText();
+        await saveManual(page,input);
+        await checkLineup(page,evidence);
+        assertions.push("A17.manual-save-pitch-list-bench-formation-and-five-viewports");
+        await nav(page,"Overview");
+        assert.equal(await page.locator(".squad-panel .squad-totals").innerText(),beforeHome);
+        await lookupPreview(page);
+        await lineup(page).getByLabel(/^Lineup gameweek/).selectOption("37");
+        await isVisible(lineup(page),"71.00 xPts");
+        assert.deepEqual((await readTeam(page)).ids,restoreIds);
+        assertions.push("A17.authorized-unsaved-preview-and-unchanged-home");
+        const changed = { ...input.season,
+          updatedAt:new Date(Date.parse(input.season.updatedAt)+1000).toISOString(),
+          players:input.season.players.map(p => p.id === 1 ? {...p, status:"i", chanceNext:0} : p) };
+        await updateSeason(changed);
+        try {
+          const refreshed = page.waitForResponse(r => r.status() === 200 && r.request().headers().rsc === "1");
+          await page.clock.fastForward(301_000);
+          await refreshed;
+          await visible(page.getByText(/The dataset changed. This unsaved lineup preview expired/));
+          assert.equal(await getXI(lineup(page)).count(),0);
+          assertions.push("A17.production-RSC-refresh-invalidates-active-preview");
+          await toMyTeam(page,"Squad");
+          if (await b(page,"Edit team").count()) await b(page,"Edit team").click();
+          await b(page,"Preview draft lineup").click();
+          await visible(lineup(page).getByText(/Unsaved preview/));
+          await page.clock.setSystemTime(Date.parse(input.season.deadline)+500);
+          await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+          await visible(lineup(page).getByText(/A current forecast is unavailable/));
+          assert.equal(await getXI(lineup(page)).count(),0);
+          assertions.push("A17.expiry-invalidates-active-preview");
+        } finally {
+          await updateSeason(input.season);
+          await page.clock.setSystemTime(now);
+        }
+      });
+      // Exercise independent planner journeys even when the published-picks adapter
+      // is unexpectedly unavailable. A failed assertion still fails the run.
+      await check("A19",async () => {
+        try {await page.clock.setSystemTime(now);} catch {}
+        await page.reload({waitUntil:"domcontentloaded"});
+        if (!(await readTeam(page))) await saveManual(page,input);
+        await checkTransfers(page,context,url,input,evidence);
+        assertions.push("A19.exact-transfer-pair-scores-compare-preview-private-reload-late-bank-crash-retry");
+      });
+      await check("A21",async () => {
+        await page.reload({waitUntil:"domcontentloaded"});
+        if (!(await readTeam(page))) await saveManual(page,input);
+        await checkOptimiser(page,input,evidence,audit);
+        assertions.push("A21.real-module-worker-local-WASM-controls-optimality-distinct-alternative-infeasible-late-cancel-error-exit");
+      });
+      if (problems.length) throw new AggregateError(problems,"One or more independent planner journeys failed.");
+
     }
     assert.deepEqual(audit.errors,[]);
     assert.deepEqual(audit.failures,[]);
