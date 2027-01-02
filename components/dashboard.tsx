@@ -8,8 +8,11 @@ import type { Squad } from "@/lib/squad";
 import GameweekDesk from "./gameweek-desk";
 import ScoringTrends from "./scoring-trends";
 import OverviewRankings from "./overview-rankings";
+import FixturePlanner from "./fixture-planner";
+import { fixtureLabel } from "@/lib/fixtures";
+import { windowGws } from "@/lib/advice";
 import Navigation, { Deadline, type Tab } from "./navigation";
-import { PlayerFlags, Kit, fixtureLabel, normalizeName } from "./player-context";
+import { PlayerFlags, Kit, normalizeName } from "./player-context";
 import ProjectionsPanel from "./projections";
 import { projectionTotal } from "@/lib/projections";
 import PeriodComparison, {seasonDefaults,type CompareMode,type ModeSelections} from "./period-comparison";
@@ -45,7 +48,7 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  function changePlayerPage(page:number){setExplorerPage(Math.max(1,Math.min(page,pageCount)));document.querySelector(".explorer")?.scrollIntoView({behavior:"smooth",block:"start"});}
  function pagination(location:"top"|"bottom"){return <nav className="player-pagination" aria-label={`Player pagination ${location}`}><div className="pagination-summary" role={location==="top"?"status":undefined}>Showing {filtered.length?pageStart+1:0}–{Math.min(pageStart+pageSize,filtered.length)} of {filtered.length} players</div>{location==="top"?<label>Per page <select aria-label="Players per page" value={pageSize} onChange={e=>{setPageSize(Number(e.target.value));setExplorerPage(1)}}>{[10,25,50,100].map(size=><option key={size} value={size}>{size}</option>)}</select></label>:<label>Page <select aria-label="Go to player page" disabled={!filtered.length} value={currentPage} onChange={e=>changePlayerPage(Number(e.target.value))}>{Array.from({length:pageCount},(_,i)=><option key={i+1} value={i+1}>{i+1} of {pageCount}</option>)}</select></label>}<div className="pagination-buttons"><button disabled={currentPage===1||!filtered.length} onClick={()=>changePlayerPage(currentPage-1)}>Previous</button><span>Page {currentPage} / {pageCount}</span><button disabled={currentPage===pageCount||!filtered.length} onClick={()=>changePlayerPage(currentPage+1)}>Next</button></div></nav>}
  const chosen=selected.map(id=>players.find(p=>p.id===id)).filter((p):p is Player=>!!p); const stale=!!data && nowHour>0 && nowHour-Date.parse(data.updatedAt)/3600000>48;
- function switchTab(id:Tab){setShowFinder(false);setTab(id);window.scrollTo({top:0,behavior:"instant"});}
+ function switchTab(id:Tab){setShowFinder(false);setTab(id);window.scrollTo({top:0,behavior:"instant"});requestAnimationFrame(()=>document.querySelector<HTMLElement>("#content h1")?.focus({preventScroll:true}));}
  if(!data)return <main className="empty-app"><Shield size={32}/><h1>FPL Knights</h1><h2>Waiting for the first data refresh</h2><p>Statistics will appear after the next successful data refresh.</p></main>;
  const [startYear,endYear]=data.season.split("-");
  const seasonLabel=`${startYear}/${endYear.slice(-2)}`;
@@ -61,7 +64,7 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  <div className={"content "+tab+"-view"}>
   <div className="page-heading">
    <div className="title-line">
-    <h1>{tab==="overview"?"Season overview":tab==="players"?"Player explorer":tab==="projections"?"Points projections":"Player comparison"}</h1>
+    <h1 tabIndex={-1}>{tab==="overview"?"Season overview":tab==="players"?"Player explorer":tab==="projections"?"Points projections":tab==="fixtures"?"Fixture planner":"Player comparison"}</h1>
     {tab==="overview"&&<span className="season-tag">{seasonLabel}</span>}
    </div>
    <Deadline time={data.deadline} gw={data.nextGameweek}/>
@@ -74,6 +77,7 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  <OverviewRankings players={players} forecastGameweeks={ready?(projections?.gameweeks ?? []):[]}
   teamChances={ready?data.teamChances?.filter(c=>c.gw===data.nextGameweek):[]} gameweek={data.nextGameweek} onSelect={setDetail}/>
  <div className="overview-grid"><ScoringTrends players={players} completedGameweeks={data.completedGameweeks}/></div><div className="source-strip"><Database size={16}/><span>Observed statistics · Updated {formatEAT(data.updatedAt)}</span></div></>}
+ {tab==="fixtures"&&<FixturePlanner data={data}/>}
  {tab==="projections"&&<ProjectionsPanel data={projections} players={players} selected={selected}
   fixtures={data.fixtures??[]} showFinder={ready&&showFinder} adviceReady={ready} onToggleFinder={()=>{if(advice.current()==="ready")setShowFinder(!showFinder)}}
   onComparePair={(outgoing,incoming)=>{setSelected([outgoing.id,incoming.id]);enableSeasonForecast();switchTab("compare")}} stale={!ready} onCompare={p=>{if(selected.length>=4||selected.includes(p.id))return;setSelected([...selected,p.id]);enableSeasonForecast();switchTab("compare")}}/>}
@@ -81,11 +85,11 @@ export default function Dashboard({data,projections,squad}:{data:DatasetView|nul
  {tab==="compare"&&<><section className="panel compare-picker"><div className="panel-head"><div><h2>Select players <span className="count">{chosen.length} / 4</span></h2><p>Choose two to four players to see how they stack up.</p></div></div><label className="search"><Search size={17}/><input value={compareSearch} onChange={e=>setCompareSearch(e.target.value)} placeholder="Search by player name..." aria-label="Search players to compare"/></label>{compareSearch&&<div className="search-results">{players.filter(p=>!selected.includes(p.id)&&normalizeName(`${p.name} ${p.fullName}`).includes(normalizeName(compareSearch))).slice(0,8).map(p=><button key={p.id} disabled={selected.length>=4} onClick={()=>{setSelected([...selected,p.id]);setCompareSearch("")}}><span>{p.name}<small>{p.team} · {shortPos(p.position)}</small><PlayerFlags player={p}/></span><b>{money(p.price)} +</b></button>)}{selected.length>=4&&<p>Remove a player to add another.</p>}</div>}<div className="selection-grid">{chosen.map((p,i)=><div className="selection" key={p.id} style={{borderColor:colors[i]}}><button aria-label={`Remove ${p.name}`} onClick={()=>setSelected(selected.filter(id=>id!==p.id))}><X size={16}/></button><Kit player={p}/><b>{p.name}</b><small>{p.team} · {shortPos(p.position)} · {money(p.price)}</small><PlayerFlags player={p}/></div>)}{Array.from({length:Math.max(0,2-chosen.length)},(_,i)=><button className="selection vacant" key={i} onClick={()=>document.querySelector<HTMLInputElement>(".compare-picker input")?.focus()}><span>+</span><small>Add a player</small></button>)}</div></section>{!chosen.length?<div className="empty-compare"><Swords size={30}/><h3>Your comparison starts here</h3><p>Select a player to choose your comparison statistics.</p></div>:<PeriodComparison players={chosen} data={data} projection={projections} mode={compareMode} onMode={setCompareMode} selections={modeSelections} onSelection={(m,keys)=>setModeSelections(old=>({...old,[m]:keys}))}/>}</>}
  <footer><span>FPL Knights <span className="footer-dot">●</span> Football analytics</span><span>Independent analysis · Not affiliated with the Premier League</span></footer></div></main>
  <Dialog.Root open={!!detail} onOpenChange={open=>{if(!open)setDetail(null)}}><Dialog.Portal><Dialog.Overlay className="overlay"/><Dialog.Content className="dialog detail-dialog">{detail&&<><Kit player={detail}/><span className="kicker">Season profile</span><Dialog.Title>{detail.fullName}</Dialog.Title><Dialog.Description>{detail.team} · {detail.position} · {money(detail.price)}</Dialog.Description>
- <PlayerFlags player={detail}/>{detail.status && detail.status!=="a" && detail.news && <p>{detail.news}</p>}<div className="detail-grid">{[["Points",detail.points],["Minutes",detail.minutes],["Goals",detail.goals],["Assists",detail.assists],["xG",detail.xg],["xA",detail.xa],["Defensive contributions",detail.defensive],["Starts",detail.starts],["Yellow cards",detail.yellowCards??null]].map(([label,n])=><div key={String(label)}><small>{label}</small><b>{number(n as number|null, label==="xG"||label==="xA"?2:0)}</b></div>)}</div><h3>Recent gameweeks</h3><div className="week-list">{detail.weeks.slice(-6).map(w=><span key={w.gw}>GW{w.gw}<b>{number(w.points,0)} {w.points===1?"pt":"pts"}</b><small>{number(w.minutes,0)} min</small></span>)}</div>{data.nextGameweek && data.fixtures?.length ? <>
+ <PlayerFlags player={detail}/>{detail.status && detail.status!=="a" && detail.news && <p>{detail.news}</p>}<div className="detail-grid">{[["Points",detail.points],["Minutes",detail.minutes],["Goals",detail.goals],["Assists",detail.assists],["xG",detail.xg],["xA",detail.xa],["Defensive contributions",detail.defensive],["Starts",detail.starts],["Yellow cards",detail.yellowCards??null]].map(([label,n])=><div key={String(label)}><small>{label}</small><b>{number(n as number|null, label==="xG"||label==="xA"?2:0)}</b></div>)}</div><h3>Recent gameweeks</h3><div className="week-list">{detail.weeks.slice(-6).map(w=><span key={w.gw}>GW{w.gw}<b>{number(w.points,0)} {w.points===1?"pt":"pts"}</b><small>{number(w.minutes,0)} min</small></span>)}</div>{data.nextGameweek ? <>
  <h3>Upcoming fixtures</h3>
- <div className="week-list upcoming">{[...new Set(data.fixtures.map(f=>f.gw))].filter(gw=>gw>=data.nextGameweek!).sort((a,b)=>a-b).slice(0,5).map(gw=>{
+ <div className="week-list upcoming">{windowGws(data.nextGameweek).map(gw=>{
   const points=projections?.rows.find(r=>r.id===detail.id)?.weeks[gw]?.points;
-  return <span key={gw}>GW{gw}<b>{fixtureLabel(data.fixtures??[],detail.team,gw)}</b>{points!=null&&<small>{number(points,2)} xPts</small>}</span>
+  return <span key={gw}>GW{gw}<b>{fixtureLabel(data,detail.team,gw)}</b>{points!=null&&<small>{number(points,2)} xPts</small>}</span>
  })}</div>
  </>:<p className="muted footnote">Upcoming fixtures are unavailable.</p>}<button className="primary" disabled={selected.includes(detail.id)||selected.length>=4} onClick={()=>{setSelected([...selected,detail.id]);setDetail(null);switchTab("compare")}}><Check size={16}/> {selected.includes(detail.id)?"In comparison":selected.length>=4?"Comparison full":"Add to comparison"}</button></>}<Dialog.Close className="dialog-close" aria-label="Close"><X size={20}/></Dialog.Close></Dialog.Content></Dialog.Portal></Dialog.Root></div>
 }
