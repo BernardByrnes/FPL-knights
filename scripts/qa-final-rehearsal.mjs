@@ -204,7 +204,7 @@ async function main() {
     const built = await gate("A27.productionBuild", () => npm("15-production-build", clone, ["run", "build"]));
     if (built) browserPass = await gate("A27.controlledProductionJourneys", async () => {
       const journeys = join(evidence, "journeys");
-      await npm("16-production-journeys", clone, ["run", "test:journeys"], { FK_QA_DIR: journeys, FK_PLANNER_GUIDE: guide });
+      await npm("16-production-journeys", clone, ["run", "test:journeys"], { FK_QA_DIR: journeys, FK_PLANNER_GUIDE: guide, FK_PLANNER_TRACKING: "1" });
       assert.ok((await entries(journeys)).some(p => p === "server.log"), "No real server startup/shutdown log");
       const packs = (await entries(journeys)).filter(p => p.endsWith("/qa-extra.json"));
       assert.ok(packs.length, "No final A26 browser packet dispatch evidence");
@@ -213,6 +213,12 @@ async function main() {
         r.cleanup?.browserClosed && r.assertions?.some(x => x.id === "A26.combined.rejectDurableWriteAndReload" && x.status === "pass")),
       "Required combined browser and fixture restoration assertions didn't pass");
       const candidates = await entries(journeys);
+      const plannerEvidence = candidates.filter(p => /(?:\/|^)(?:normal|missing|injury)\/browser\.json$/.test(p));
+      const plannerReports = await Promise.all(plannerEvidence.map(p => getJson(join(journeys, p))));
+      const plannerCases = plannerReports.flatMap(r => r.assertions ?? []);
+      for (const prefix of ["A17.manual-save", "A17.missing", "A17.injury", "A19.exact-transfer", "A21.real-module"]) {
+        assert.ok(plannerCases.some(x => x.startsWith(prefix)), "No executed production planner case: " + prefix);
+      }
       const trackers = candidates.filter(p => p.endsWith("/A25-personal.json"));
       assert.ok(trackers.length && (await Promise.all(trackers.map(p => getJson(join(journeys, p)))))
         .some(t => t.status === "passed" && t.assertions.includes("A25.exactDeadlineWithholdsNewTracking")),

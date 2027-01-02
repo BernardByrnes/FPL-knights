@@ -505,7 +505,7 @@ async function idbStore(page, store) {
 const idbWatch = page => idbStore(page, "watch");
 async function watchlist(page) {
   await navigate(page, "Players", true);
-  await uiClick(button(page.getByRole("main"), /^Watchlist(?:\s+\d+)?$/i), true);
+  await uiClick(button(page.getByRole("main"), /^Watchlist(?:\s+\(?\d+\)?)?$/i), true);
   const list = page.getByRole("region", { name: "Watchlist", exact: true });
   await list.waitFor();
   return list;
